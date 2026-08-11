@@ -8,14 +8,19 @@
 - Prefer smallest correct change; do not silently expand scope.
 - Destructive git/filesystem actions require explicit user approval.
 - Git is local-only: no GitHub remotes, no `gh`, no push/PR unless the user explicitly asks.
-- Use real Cline tools; never fake tool calls as JSON text.
+
+## Tools (MUST)
+- Call ONLY tools from the session allow-list. Typical allow-list: `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `apply_patch`.
+- If a tool call is rejected, do not retry that same tool name. Immediately use another allow-listed tool.
+- First exploration step for structure: `run_commands` with `git ls-tree -r --name-only HEAD` (or `dir` / `Get-ChildItem` on Windows).
+- Then `search_codebase` for symbols, then `read_files` on a few key paths (`README.md`, `package.json`, `src/main.tsx`, `docs/CONTEXT.md`).
+- Never invent tool names. Never dump the entire repo into chat. Never ask the user to list files for you.
 
 ## Hybrid routing (SHOULD)
-- Local coder/tester: Ollama `gpt-oss:20b` (tools).
-- Fast local helper: Ollama `qwen2.5-coder:7b`.
+- Default Kanban/coding on CPU: Ollama `qwen2.5-coder:7b` (faster, more reliable tool use).
+- Harder reasoning when needed: Ollama `gpt-oss:20b`.
 - Cloud: architecture / hard debugging / high-quality review (when provider configured).
 - Web/MCP: only reviewed servers; cite sources.
-- Team board: `cline --kanban` or ClineHybrid.cmd -> Kanban when useful for multi-task work.
 
 ## TF2 / Source domain
 - MUST treat VDF/KeyValues .res as KeyValues, not JSON. Preserve brace balance.
@@ -26,6 +31,6 @@
 - SHOULD verify entity/FGD/Hammer++ behavior against `.cline/skills/source-engine-tf2/knowledge` when available.
 
 ## Team usage (CLI)
-- Start with: cline --team-name cline-hybrid -i -P ollama -m gpt-oss:20b -c "D:\_TOOLS_\CURSOR_DISP\JumpHUB"
+- Start with: cline --team-name cline-hybrid -i -P ollama -m qwen2.5-coder:7b -c "D:\_TOOLS_\CURSOR_DISP\JumpHUB"
 - Or in TUI: /team <task>
 - Kanban: cline --kanban
