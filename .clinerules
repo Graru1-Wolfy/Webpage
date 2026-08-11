@@ -10,17 +10,19 @@
 - Git is local-only: no GitHub remotes, no `gh`, no push/PR unless the user explicitly asks.
 
 ## Tools (MUST)
-- Call ONLY tools from the session allow-list. Typical allow-list: `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `apply_patch`.
-- If a tool call is rejected, do not retry that same tool name / same bad arguments. Fix the payload or switch tools.
-- `run_commands` input MUST be `{ "commands": ["..."] }` (array of shell strings). Never `{ "cmd": [...] }`. Never `bash` / `bash -lc` (Windows host; bash is not on PATH).
-- First exploration: `run_commands` → `{ "commands": ["git ls-tree -r --name-only HEAD"] }`, then `read_files` on `README.md`, `package.json`, `docs/CONTEXT.md`, `src/main.tsx`.
-- Never invent tool names. Never dump the entire repo into chat. Never ask the user to list files for you.
+- Call ONLY allow-listed tool names from the session. Typical set includes:
+  `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `editor`,
+  and local MCP `filesystem__*` tools (`filesystem__directory_tree`, `filesystem__read_text_file`, …).
+- NEVER invent tools. Especially never call `assistant`, `repo_browser`, or `repo_browser.*`.
+- If a tool is rejected once, do not retry that name — switch to another allow-listed tool.
+- Prefer `filesystem__directory_tree` + `filesystem__read_text_file` / `read_files` for exploration.
+- If using `run_commands`, payload MUST be `{ "commands": ["..."] }` (array of strings). Never `{ "cmd": [...] }`. Never bash.
+- Never dump the entire repo into chat. Never ask the user to list files for you.
 
 ## Hybrid routing (SHOULD)
-- Default Kanban/coding on CPU: Ollama `qwen2.5-coder:7b` (faster, more reliable tool use).
-- Harder reasoning when needed: Ollama `gpt-oss:20b`.
-- Cloud: architecture / hard debugging / high-quality review (when provider configured).
-- Web/MCP: only reviewed servers; cite sources.
+- Default Kanban model: Ollama `jumphub-coder`.
+- Faster/lighter helper: `qwen2.5-coder:7b`.
+- Harder reasoning fallback: `gpt-oss:20b` (tool calling is weaker — avoid for Kanban).
 
 ## TF2 / Source domain
 - MUST treat VDF/KeyValues .res as KeyValues, not JSON. Preserve brace balance.
@@ -29,8 +31,3 @@
 - MUST NOT edit binary formats (VTF/BSP/MDL/VPK) as text.
 - MUST NOT invent VGUI or SafeMode control trees; follow project gates/validators when present.
 - SHOULD verify entity/FGD/Hammer++ behavior against `.cline/skills/source-engine-tf2/knowledge` when available.
-
-## Team usage (CLI)
-- Start with: cline --team-name cline-hybrid -i -P ollama -m qwen2.5-coder:7b -c "D:\_TOOLS_\CURSOR_DISP\JumpHUB"
-- Or in TUI: /team <task>
-- Kanban: cline --kanban
