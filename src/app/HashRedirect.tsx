@@ -1,0 +1,35 @@
+import { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+
+/** Map legacy hash routes (#cfg, #network, …) to path routes. */
+const HASH_MAP: Record<string, string> = {
+  home: "/",
+  network: "/network",
+  learn: "/learn",
+  mechanics: "/mechanics",
+  resources: "/resources",
+  tools: "/tools",
+  cfg: "/cfg",
+  editor: "/cfg",
+};
+
+export function HashRedirect() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const apply = () => {
+      const raw = window.location.hash.replace(/^#/, "").split("?")[0];
+      if (!raw) return;
+      const path = HASH_MAP[raw];
+      if (path) {
+        navigate(path, { replace: true });
+        history.replaceState(null, "", path);
+      }
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, [navigate]);
+
+  return null;
+}

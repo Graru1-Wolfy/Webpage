@@ -1,0 +1,14 @@
+﻿{
+    "name":  "typed-languages",
+    "description":  "Typed language project conventions",
+    "version":  "1.1.0",
+    "policyVersion":  "2.1.0",
+    "formats":  [
+                    "ts",
+                    "tsx",
+                    "cs",
+                    "java",
+                    "rs",
+                    "go"
+                ]
+}

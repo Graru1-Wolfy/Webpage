@@ -1,0 +1,46 @@
+---
+description: Jump HUB motion tokens and interaction animation guidelines
+globs: "index.html,src/styles/**,src/features/**,src/app/**"
+alwaysApply: false
+---
+
+# Jump HUB — Motion
+
+Use motion tokens from `:root`. Prefer presence and hierarchy over decoration.
+
+## Tokens
+
+| Token | Role |
+|-------|------|
+| `--ease-out` / `--ease-soft` | Exits / soft UI |
+| `--dur-fast` (0.15s) | Hover, border, color |
+| `--dur-mid` (0.24s) | View switch, expand |
+| `--dur-slow` (0.4s) | Entrance (fade-up) |
+| `--view-shift` | Page-switch slide distance |
+
+## Utilities (reuse)
+
+- **View SPA:** `.view` / `.is-active` / `.is-leaving` + `#view-stage[data-dir]`
+- **Tiles:** `.motion-tile` — slight lift + shadow on hover
+- **Expand:** `.motion-expand` + `.motion-expand-inner` + `.is-open` (grid-rows)
+- **Entrance:** `.motion-fade-up` / `fadeUp`
+- **Live:** `.motion-pulse-dot` (ok green pulse) — Network tile only when live
+
+## Guidelines
+
+- Ship **2–3 intentional motions** per new surface (enter, hover, expand) — not every node animated
+- Hover transforms stay small (`translateY(-1px)`–`-3px`); no bounce/spring spam
+- Always respect `prefers-reduced-motion` (existing block disables view/tile/expand/pulse)
+- Prefer token durations/easings over magic numbers (`0.3s ease`)
+
+```css
+/* ❌ BAD */
+.card:hover { transition: all 0.3s ease; transform: scale(1.05); }
+
+/* ✅ GOOD */
+.card {
+  transition: border-color var(--dur-fast) var(--ease-soft),
+              transform var(--dur-fast) var(--ease-soft);
+}
+.card:hover { transform: translateY(-2px); }
+```

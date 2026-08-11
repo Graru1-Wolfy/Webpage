@@ -1,0 +1,98 @@
+[
+    {
+        "mode":  "ctap",
+        "rockets":  1,
+        "height":  691.86,
+        "heightRounded":  692,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "ctap",
+        "rockets":  2,
+        "height":  2093.5,
+        "heightRounded":  2094,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "ctap",
+        "rockets":  3,
+        "height":  4257.14,
+        "heightRounded":  4257,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "ctap",
+        "rockets":  4,
+        "height":  7182.79,
+        "heightRounded":  7183,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "duck+jump",
+        "rockets":  1,
+        "height":  627.64,
+        "heightRounded":  628,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "duck+jump",
+        "rockets":  2,
+        "height":  1820.74,
+        "heightRounded":  1821,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "duck+jump",
+        "rockets":  3,
+        "height":  3651.49,
+        "heightRounded":  3651,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "duck+jump",
+        "rockets":  4,
+        "height":  6119.91,
+        "heightRounded":  6120,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "jump-\u003educk",
+        "rockets":  1,
+        "height":  620.88,
+        "heightRounded":  621,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "jump-\u003educk",
+        "rockets":  2,
+        "height":  1810.41,
+        "heightRounded":  1810,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "jump-\u003educk",
+        "rockets":  3,
+        "height":  3638.67,
+        "heightRounded":  3639,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    },
+    {
+        "mode":  "jump-\u003educk",
+        "rockets":  4,
+        "height":  6105.68,
+        "heightRounded":  6106,
+        "sourceTab":  "Strats/info",
+        "gid":  "1992112621"
+    }
+]

@@ -1,0 +1,128 @@
+"","Ctap (works with gliding on water when bound to space)","","Teb (automatic tb)","","Useful binds",""
+"","alias ""+ctap"" ""+duck 1; -duck 1; +jump 1"";
+alias ""-ctap"" ""-jump 1"";
+bind key ""+ctap"";","","alias ""+teb"" ""sensitivity 0.07; +strafe""; // Have to change this depending on dpi
+alias ""-teb"" ""sensitivity 3.5; -strafe""; // Your normal sens
+bind key ""+teb"";","","bind key ""incrementvar mat_fullbright 0 1 1""
+bind key ""incrementvar mat_luxels 0 1 1""
+bind key ""incrementvar mat_drawwater 0 1 1""
+bind key ""incrementvar r_drawclipbrushes 0 2 2""
+
+bind key ""sm_spray dev""
+bind key ""sm_spray wood"" 
+ //Need to download these
+
+bind key ""sm_bcheck""
+bind key ""sm_hide""
+
+bind key ""sm_speedo 1; sm_speedogreen""
+//Remove sm_speedogreen if you don't want a colour
+//Can add this to your class.cfg
+
+bind key ""sm_setstart""
+bind key ""sm_r"" //Reset
+bind key ""sm_s"" //Save
+bind key ""sm_t"" //Teleport (to save)
+
+bind key ""sm_noclip""
+
+bind key ""toggle m_yaw 0 0.022""
+bind mwheeldown ""+jump""",""
+"","Ctap jds","","Firstperson/thirdperson toggle","","",""
+"","bind key ' +duck 1; -duck 1; +jump 1; -jump 1; +attack 1; -attack 1'","","alias fp_tp_state fp;
+alias tp ""exec thirdperson; thirdperson; alias fp_tp_state fp"";
+alias fp ""firstperson; alias fp_tp_state tp"";
+bind key fp_tp_state;
+fp_tp_state;","","",""
+"","Water tech","","","","",""
+"","alias ""+wj"" ""+jump; +duck"";
+alias ""-wj"" ""-jump; -duck; +attack 1; -attack 1"";
+bind key ""+wj"";","","","","",""
+"","","","thirdperson.cfg:","","",""
+"","","","cam_ideallag 0 //Removes camera transition effect
+cam_idealdist 165 //Distance of camera
+cam_collision 0/1 //If camera goes through walls","","",""
+"","Jumpbug","","","","",""
+"","alias ""jumpbug"" ""+duck; bind space +jumpbugjump"";
+bind key ""jumpbug""; //Activates jumpbug;
+
+alias ""+jumpbugjump"" ""-duck; +jump;"";
+alias ""-jumpbugjump"" ""-jump; bind space +jump"";","","","","",""
+"","","","autoexec.cfg:","","",""
+"","","","exec thirdperson","","",""
+"","","","Turnbind (for speed: cl_yawspeed 5000)","","",""
+"","","","alias ""+turnbindleft"" ""+moveleft; +left"";
+alias ""-turnbindleft"" ""-moveleft; -left"";
+alias ""+turnbindright"" ""+moveright; +right"";
+alias ""-turnbindright"" ""-moveright; -right"";
+bind key ""+turnbindleft"";
+bind key ""+turnbindright"";","","",""
+"","Jump duck shoot (jds)","","","","",""
+"","alias ""+jds"" ""+attack 1; -attack 1; +jump; +duck"";
+alias ""-jds"" ""-jump; -duck"";
+bind key ""+jds"";","","","","",""
+"","Moveshoot","","","","",""
+"","alias +moveshoot ""+attack; +forward"";
+alias -moveshoot ""-attack; -forward"";
+bind key ""+moveshoot"";","","Moveup toggle","","Null movement",""
+"","","","alias moveup_state moveup_off;
+alias moveup_on ""+moveup; alias moveup_state moveup_off"";
+alias moveup_off ""-moveup; alias moveup_state moveup_on"";
+bind key moveup_state;","","alias null """";
+
+alias +nmov_forward ""-back   ; +forward; alias nmov_reforward +forward"";
+alias +nmov_back    ""-forward; +back   ; alias nmov_reback    +back"";
+
+alias -nmov_forward ""-forward; nmov_reback   ; alias nmov_reforward null"";
+alias -nmov_back    ""-back   ; nmov_reforward; alias nmov_reback    null"";
+
+alias +nmov_moveleft  ""-moveright; +moveleft ; alias nmov_removeleft  +moveleft"";
+alias +nmov_moveright ""-moveleft ; +moveright; alias nmov_removeright +moveright"";
+
+alias -nmov_moveleft  ""-moveleft ; nmov_removeright; alias nmov_removeleft  null"";
+alias -nmov_moveright ""-moveright; nmov_removeleft ; alias nmov_removeright null"";
+
+alias nmov_reforward null;
+alias nmov_reback    null;
+alias nmov_removeleft  null;
+alias nmov_removeright null;
+
+bind w +nmov_forward;
+bind s +nmov_back;
+bind a +nmov_moveleft;
+bind d +nmov_moveright;",""
+"","Crouch jump","","","","",""
+"","alias ""+cjump"" ""+jump; +duck"";
+alias ""-cjump"" ""-jump; -duck"";
+bind key ""+cjump"";","","","","",""
+"","","","Stock pencil (with ctap)","","",""
+"","","","alias +pencil ""+attack 1; +moveright 1; bind space penciljump"";
+alias -pencil ""-attack 1; -moveright 1; bind mouse1 +attack; bind space +jump"";
+alias enablepencil ""bind mouse1 +pencil"";
+alias penciljump ""+duck 1; -duck 1; +jump 1; -jump 1; -moveright 1"";
+bind key ""enablepencil"";","","",""
+"","Ctap/jumpbug/crouch jump combined","","","","",""
+"","alias +spacer ""+jump;+duck;spec_mode"";
+alias -spacer ""-jump;-duck -1"";
+alias +jb ""+jump;-duck -1;spec_mode"";
+alias -jb ""-jump;+duck"";
+alias +ducker ""+duck; bind space +jb;"";
+alias -ducker ""-duck -1; bind space +spacer"";
+bind shift ""+ducker""","","","","",""
+"","","","Wigglebind","","",""
+"","","","alias +tbleft ""+moveleft; +left"";
+alias -tbleft ""-moveleft; -left"";
+alias +tbright ""+moveright; +right"";
+alias -tbright ""-moveright; -right"";
+alias +msleft ""-forward; -moveright; -right; +moveleft; +left; alias checksleft +tbleft"";
+alias +msright ""-forward; -moveleft; -left; +moveright; +right; alias checksright +tbright"";
+alias -msleft ""-moveleft; -left; checksright; alias checksleft none"";
+alias -msright ""-moveright; -right; checksleft; alias checksright none"";
+alias checksleft none;
+alias checksright none;
+bind key +msleft;
+bind key +msright;","","",""
+"","Loadout swap","","","","",""
+"","alias loadout1 ""load_itempreset 0; bind key loadout2"";
+alias loadout2 ""load_itempreset 1; bind key loadout1"";
+bind key loadout1;","","","","",""

@@ -1,0 +1,44 @@
+---
+description: Jump HUB UI component patterns (buttons, segs, cards, tables, forms)
+globs: "index.html,src/styles/**,src/features/**,src/app/**"
+alwaysApply: false
+---
+
+# Jump HUB — Components
+
+Reuse existing classes; extend in `src/styles/hub.css` / tokens rather than one-off markup styles.
+
+## Buttons
+
+- `.btn` + `.btn-primary` (CTA orange / dark text) · `.btn-ghost` · `.btn-small`
+- Connect / copy: `.btn-connect`, `.btn-copy` (+ `.copied` → `--ok`)
+- Prefer primary for one clear action; ghost/small for chrome (Refresh, Copy)
+
+## Segs & pills
+
+- **Segmented toggles:** `.seg` + `.seg-btn` — active uses accent inset underline; Sol/Demo/Overall boards use class soft fills (see maps/ranks toggles)
+- **Filter chips:** `.chip` / `.tag-chip` — active → `--accent-soft` + accent border
+- **Server kind:** `.kind-pill.kind-beginner|kind-rank|kind-open`
+- **Map intent:** `.intent-pill.intent-soldier|intent-demo|intent-mixed`
+- **Class stats:** `.class-block.sol|demo` with Sol/Demo labels
+
+## Tabs & panels
+
+- Network: `.net-tabs` / `.net-tab` · Tools: tool tabs + `.tool-panel`
+- Structured chrome: `.panel` > `.panel-head` (Syne `h3`) + `.panel-body`
+- Cards only for interaction: `.profile-card`, `.home-tile`, `.map-card` — not decorative wrappers
+
+## Tables & dense data
+
+- Wrap in `.surface-dense`; tables use dense cell padding (`--pad-dense-cell` / `.data-table.dense`)
+- Keep columns scannable; Sol/Demo T·R as `.text-sol` / `.text-demo`, not generic accent
+
+## Map cards & tags
+
+- `.map-card` — bordered elev surface; optional `--map-bg` + overlay; active = accent border
+- Tags **one-liner:** `.maps-tags-line` keeps filter + editor on a single horizontal scroll row — do not wrap into multi-row chip walls by default
+
+## Forms
+
+- Inputs on `--bg`, border `--line`; focus with accent (match `.field` / `.inline-form` patterns)
+- Errors: `.error-box` or `--danger` / `--danger-soft` — never Sol/Demo colors for errors

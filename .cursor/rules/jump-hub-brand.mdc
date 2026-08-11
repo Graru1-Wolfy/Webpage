@@ -1,0 +1,37 @@
+---
+description: Jump HUB brand direction and visual Do/Don't for UI work
+globs: "index.html,src/styles/**,src/features/**,src/app/**"
+alwaysApply: false
+---
+
+# Jump HUB — Brand & visual direction
+
+Source of truth: `src/styles/tokens.css` `:root` and existing view patterns. **Extend tokens — do not invent a second palette or type system.**
+
+## Brand
+
+- Product: **Jump HUB** — dark, technical TF2 jump hub (Tempus network, tools, mechanics).
+- Atmosphere: cool near-black (`--bg`) + subtle orange / steel radial washes (`.bg-atmosphere`). Not flat white, not purple gradients.
+- Brand mark: hero-level on Home (`.hero-brand`); nav brand is secondary. Headline must not overpower **Jump HUB**.
+- Accent personality: **orange CTA** (`--accent`), not purple/indigo “AI default.”
+
+## Density roles
+
+| Surface | Mode | Examples |
+|---------|------|----------|
+| Home, section chrome, heroes | **Airy** — `.surface-airy`, `--space-airy-*`, `--pad-airy-section` | Home launcher, page headers |
+| Network tables, ranks, tools data | **Dense** — `.surface-dense`, `--space-dense-*`, `--pad-dense-*` | Servers, maps list, CFG options |
+
+## Do
+
+- Reuse `--*` tokens and existing classes (`.btn`, `.seg-btn`, `.chip`, `.panel`, `.map-card`).
+- Keep Sol / Demo / Overall semantics consistent everywhere ranks or class appear.
+- Prefer one job per section; Home = hero + launcher tiles only (no extra CTA strips).
+
+## Don’t
+
+- Purple-on-white / purple→indigo themes; cream `#F4F1EA` + terracotta “AI landing” looks.
+- Over-carding: no card chrome unless it wraps a real interaction (profile, map select, panel).
+- Floating badge/sticker overlays on hero or map art; inset collage heroes.
+- Hardcoded hex for brand/status when a token exists; Inter/Roboto/Arial as primary UI fonts.
+- Inventing parallel accent systems (new “primary,” new class colors) without adding to `:root`.

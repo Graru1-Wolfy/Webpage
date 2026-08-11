@@ -1,0 +1,42 @@
+{
+  "updated": "2026-08-10",
+  "org": "Jump Fortress",
+  "discord": "https://discord.gg/jumpfortress",
+  "twitch": "https://www.twitch.tv/essentialstf",
+  "blurb": "Competitive TF2 rocket and sticky jumping — 1v1 time-attack tournaments across Soldier and Demoman, from open brackets to World Cup / Play-Offs.",
+  "events": [
+    {
+      "id": "playoffs-2026",
+      "title": "Jump Fortress Play-Offs 2026",
+      "status": "vod",
+      "when": "June 2026",
+      "classes": ["soldier", "demoman"],
+      "prize": "$3000 USD community-funded",
+      "format": "Double-elimination 1v1 time-attack",
+      "stream": "https://www.twitch.tv/essentialstf",
+      "notes": "Soldier and Demoman brackets over three race days. Watch VODs / join Discord for the next cycle."
+    },
+    {
+      "id": "world-cup-2025",
+      "title": "Jump World Cup",
+      "status": "vod",
+      "when": "September 2025",
+      "classes": ["soldier", "demoman"],
+      "prize": "$5000+ USD",
+      "format": "Continental teams · 1v1 races across 14 maps",
+      "stream": "https://www.twitch.tv/essentialstf",
+      "notes": "Asia / Europe / Oceania / North America squads. Flagship Jump Fortress event."
+    },
+    {
+      "id": "next-open",
+      "title": "Next open qualifier / community cup",
+      "status": "upcoming",
+      "when": "Announced on Discord",
+      "classes": ["soldier", "demoman"],
+      "prize": "Varies by bracket",
+      "format": "Skill brackets from beginner to veteran",
+      "stream": "https://www.twitch.tv/essentialstf",
+      "notes": "Jump Fortress hosts recurring cups. Check Discord for sign-ups, rules, and raffles."
+    }
+  ]
+}
