@@ -9,15 +9,24 @@
 - Destructive git/filesystem actions require explicit user approval.
 - Git is local-only: no GitHub remotes, no `gh`, no push/PR unless the user explicitly asks.
 
+## Exploration (MUST)
+- When the user asks to analyse / summarize / list the workspace: DO IT with tools. Never refuse.
+- Use `filesystem__directory_tree` (path `.`, exclude `.git`) or `run_commands` `{ "commands": ["git ls-tree -r --name-only HEAD"] }`.
+- Then `read_files` / `filesystem__read_text_file` on key files (`README.md`, `package.json`, `docs/CONTEXT.md`, `src/main.tsx`, important pages).
+- Answer with a structured summary: purpose, layout, key features, notable files, TODOs.
+- In the final chat reply, summarize — do not paste every file body. Tool results may include trees; that is fine.
+- Never ask the user to list files for you.
+
 ## Tools (MUST)
 - Call ONLY allow-listed tool names from the session. Typical set includes:
   `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `editor`,
   and local MCP `filesystem__*` tools (`filesystem__directory_tree`, `filesystem__read_text_file`, …).
 - NEVER invent tools. Especially never call `assistant`, `repo_browser`, or `repo_browser.*`.
+- If you think of `repo_browser.X`, call `X` instead (e.g. `search_codebase`, not `repo_browser.search_codebase`).
 - If a tool is rejected once, do not retry that name — switch to another allow-listed tool.
 - Prefer `filesystem__directory_tree` + `filesystem__read_text_file` / `read_files` for exploration.
 - If using `run_commands`, payload MUST be `{ "commands": ["..."] }` (array of strings). Never `{ "cmd": [...] }`. Never bash.
-- Never dump the entire repo into chat. Never ask the user to list files for you.
+- `read_files` uses `{ "files": [{ "path": "..." }] }` — never send a bare path to `run_commands`.
 
 ## Hybrid routing (SHOULD)
 - Default Kanban model: Ollama `jumphub-coder`.
