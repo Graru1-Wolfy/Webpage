@@ -11,9 +11,9 @@
 
 ## Tools (MUST)
 - Call ONLY tools from the session allow-list. Typical allow-list: `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `apply_patch`.
-- If a tool call is rejected, do not retry that same tool name. Immediately use another allow-listed tool.
-- First exploration step for structure: `run_commands` with `git ls-tree -r --name-only HEAD` (or `dir` / `Get-ChildItem` on Windows).
-- Then `search_codebase` for symbols, then `read_files` on a few key paths (`README.md`, `package.json`, `src/main.tsx`, `docs/CONTEXT.md`).
+- If a tool call is rejected, do not retry that same tool name / same bad arguments. Fix the payload or switch tools.
+- `run_commands` input MUST be `{ "commands": ["..."] }` (array of shell strings). Never `{ "cmd": [...] }`. Never `bash` / `bash -lc` (Windows host; bash is not on PATH).
+- First exploration: `run_commands` → `{ "commands": ["git ls-tree -r --name-only HEAD"] }`, then `read_files` on `README.md`, `package.json`, `docs/CONTEXT.md`, `src/main.tsx`.
 - Never invent tool names. Never dump the entire repo into chat. Never ask the user to list files for you.
 
 ## Hybrid routing (SHOULD)

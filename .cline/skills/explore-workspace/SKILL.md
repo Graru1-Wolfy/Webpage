@@ -1,21 +1,44 @@
 ---
 name: explore-workspace
-description: How to explore this repo with the tools available in Cline Kanban sessions.
+description: How to explore this repo with the tools available in Cline Kanban sessions on Windows.
 ---
 
-# Explore workspace (Kanban / local Ollama)
+# Explore workspace (Kanban / Windows / local Ollama)
 
 ## Allowed tools
 `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `apply_patch`
 
-## Do this first
-1. `run_commands`: `git ls-tree -r --name-only HEAD` (file list)
-2. `read_files`: `README.md`, `package.json`, `docs/CONTEXT.md`, `src/main.tsx` (or closest equivalents)
-3. `search_codebase`: only for a specific symbol/feature name
-4. Summarize purpose, main features, and planned/TODO items from those sources
+## run_commands — correct shape (Windows)
+Use the key **`commands`** (array of strings). Never use `cmd`, never use `bash -lc`.
+
+Good:
+```json
+{ "commands": ["git ls-tree -r --name-only HEAD"] }
+```
+
+Also good:
+```json
+{ "commands": ["git status -sb", "dir"] }
+```
+
+Bad (will fail here):
+```json
+{ "cmd": ["bash", "-lc", "git ls-tree -r --name-only HEAD"] }
+```
+
+This workstation is Windows PowerShell. Prefer:
+- `git ...`
+- `dir`
+- `powershell -NoProfile -Command "..."` only if needed
+
+## Do this first for overviews
+1. `run_commands` with `{ "commands": ["git ls-tree -r --name-only HEAD"] }`
+2. `read_files` on `README.md`, `package.json`, `docs/CONTEXT.md`, `src/main.tsx`
+3. `search_codebase` for `TODO`
+4. Summarize purpose / features / TODOs
 
 ## Never
-- Invent tool names not in the allow-list
-- Retry a rejected tool call
-- Dump every file into the chat
-- Ask the user to paste a file tree
+- Invent tool names
+- Retry a rejected tool name
+- Call bash / bash -lc
+- Dump every file into chat
