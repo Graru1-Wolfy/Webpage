@@ -1,7 +1,7 @@
 ﻿---
 name: coder
 description: Implement and modify source code (local Ollama).
-modelId: jumphub-coder
+modelId: qwen2.5-coder:7b
 providerId: ollama
 skills:
   - explore-workspace

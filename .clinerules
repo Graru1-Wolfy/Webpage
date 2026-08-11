@@ -29,9 +29,9 @@
 - `read_files` uses `{ "files": [{ "path": "..." }] }` — never send a bare path to `run_commands`.
 
 ## Hybrid routing (SHOULD)
-- Default Kanban model: Ollama `jumphub-coder`.
-- Faster/lighter helper: `qwen2.5-coder:7b`.
-- Harder reasoning fallback: `gpt-oss:20b` (tool calling is weaker — avoid for Kanban).
+- Default Kanban / coder / explore: Ollama `qwen2.5-coder:7b`.
+- Coordinator / architect / reviewer: Ollama `gpt-oss:20b` (weaker tools — avoid for explore cards).
+- Do not use `jumphub-coder` as the Kanban explore default.
 
 ## TF2 / Source domain
 - MUST treat VDF/KeyValues .res as KeyValues, not JSON. Preserve brace balance.

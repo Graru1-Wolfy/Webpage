@@ -24,8 +24,9 @@
 - File reads go to `read_files` / `filesystem__read_text_file`, not `run_commands`.
 
 ## Hybrid routing (SHOULD)
-- Default Kanban/coding: Ollama `jumphub-coder` or `qwen2.5-coder:7b`.
-- Harder reasoning when needed: Ollama `gpt-oss:20b` (weaker tools — avoid for Kanban explore).
+- Default Kanban/coding/explore: Ollama `qwen2.5-coder:7b`.
+- Coordinator / architect / reviewer: Ollama `gpt-oss:20b` (weaker tools — avoid for Kanban explore).
+- Do not use `jumphub-coder` as the Kanban explore default.
 - Cloud: architecture / hard debugging / high-quality review (when provider configured).
 - Web/MCP: only reviewed servers; cite sources.
 
