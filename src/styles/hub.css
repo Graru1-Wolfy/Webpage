@@ -747,23 +747,16 @@ a.seg-btn {
 .map-card-finish-row {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.3rem;
   min-width: 0;
-}
-
-.map-card-finish-class {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  image-rendering: pixelated;
-  opacity: 0.95;
+  min-height: 1.55rem;
 }
 
 .map-card-todo-row {
   display: flex;
   flex: none;
   margin: 0;
-  margin-left: auto;
 }
 
 .map-card-todo-row .btn {
@@ -920,6 +913,7 @@ a.seg-btn {
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.4rem;
+  min-height: 26px;
 }
 
 .map-card-stack {
@@ -927,6 +921,7 @@ a.seg-btn {
   flex-direction: column;
   gap: 0.3rem;
   margin-top: auto;
+  min-width: 0;
 }
 
 .plaza-map-name {
@@ -937,10 +932,20 @@ a.seg-btn {
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.75);
 }
 
+.map-card-intended {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.15rem;
+  flex: none;
+  min-width: 26px;
+  min-height: 26px;
+}
+
 .class-icon-badge {
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -961,6 +966,18 @@ a.seg-btn {
   image-rendering: pixelated;
 }
 
+.map-card-class-labels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
 .map-card-classes {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -975,6 +992,7 @@ a.seg-btn {
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.45);
   border: 1px solid rgba(255, 255, 255, 0.08);
+  min-height: 4.6rem;
 }
 
 .map-card-class.is-finished {
@@ -983,10 +1001,20 @@ a.seg-btn {
 }
 
 .map-card-finish-badge {
-  font-size: 0.66rem;
+  display: block;
+  min-height: 1.55em;
+  font-size: 0.62rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
   color: rgba(140, 230, 175, 0.98);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-card-finish-badge.is-empty {
+  visibility: hidden;
 }
 
 .map-card-class-head {

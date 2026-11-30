@@ -69,17 +69,11 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
           <header className="map-detail-hero-bar">
             <h2 id="map-detail-title">{map.name}</h2>
             <div className="map-detail-hero-icons">
-              {intended === "soldier" && (
-                <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={36} height={36} />
+              {(intended === "soldier" || intended === "both") && (
+                <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={32} height={32} />
               )}
-              {intended === "demoman" && (
-                <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={36} height={36} />
-              )}
-              {!intended && (
-                <>
-                  <img src={SOLDIER_ICON} alt="" className="class-icon-badge muted-icon" width={28} height={28} />
-                  <img src={DEMOMAN_ICON} alt="" className="class-icon-badge muted-icon" width={28} height={28} />
-                </>
+              {(intended === "demoman" || intended === "both") && (
+                <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={32} height={32} />
               )}
               <button type="button" className="btn" onClick={onClose} aria-label="Close">
                 ×

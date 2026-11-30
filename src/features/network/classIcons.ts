@@ -6,9 +6,11 @@ export function classIconSrc(jumpClass: "soldier" | "demoman") {
   return jumpClass === "demoman" ? DEMOMAN_ICON : SOLDIER_ICON;
 }
 
-/** Plaza/Tempus intended_class: 3 = Soldier, 4 = Demoman. */
-export function intendedFromPlaza(value: number | null | undefined): "soldier" | "demoman" | null {
+/** Plaza/Tempus intended_class: 3 = Soldier, 4 = Demoman; anything else = both/unspecified. */
+export type IntendedClass = "soldier" | "demoman" | "both";
+
+export function intendedFromPlaza(value: number | null | undefined): IntendedClass {
   if (value === 3) return "soldier";
   if (value === 4) return "demoman";
-  return null;
+  return "both";
 }

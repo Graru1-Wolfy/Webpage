@@ -489,14 +489,18 @@ export function MapsGallery() {
     return out;
   }, [finishesByMap, jumpClass]);
 
+  const recordClass = (row: PlazaRecord): JumpClass =>
+    row.class === "demoman" ? "demoman" : "soldier";
+
   const timeLeftFor = (row: PlazaRecord | undefined) => {
     if (!row || typeof row.duration !== "number") return null;
     const step = nextGroupStep(row.placement ?? null);
     if (!step) return null;
+    const cls = recordClass(row);
     const info = plazaByName[row.map];
-    const rank = cutoffRank(info, jumpClass, step.group);
+    const rank = cutoffRank(info, cls, step.group);
     if (!info || typeof info.id !== "number" || rank == null) return null;
-    const key = `${jumpClass}:${info.id}:${rank}`;
+    const key = `${cls}:${info.id}:${rank}`;
     const cutoff = groupTimeCache[key];
     if (typeof cutoff !== "number") return null;
     const left = row.duration - cutoff;
@@ -576,16 +580,6 @@ export function MapsGallery() {
     targetBoundary,
     targetState,
   ]);
-
-  const improveByMap = useMemo(() => {
-    const out: Record<string, { group: string; gain: number; timeLeft: number }> = Object.create(null);
-    for (const item of improvements) {
-      if (item.timeLeft != null && item.gain != null) {
-        out[item.map.name] = { group: item.group, gain: item.gain, timeLeft: item.timeLeft };
-      }
-    }
-    return out;
-  }, [improvements]);
 
   useEffect(() => {
     if (!player || !recommendResult || !recommendOn) {
@@ -763,80 +757,89 @@ export function MapsGallery() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageItems]);
 
-  // Lazy-fetch Plaza group cutoff times for finished maps (prefer current page).
+  // Lazy-fetch Plaza group cutoff times for finished maps on both classes (prefer current page).
   useEffect(() => {
     if (recordsState !== "ready" || !records?.length) return;
     const preferred = new Set(pageItems.map((m) => m.name));
-    const cuts: Array<{ id: number; rank: number; key: string; gain: number; preferred: boolean }> = [];
+    type Cut = { id: number; rank: number; key: string; gain: number; preferred: boolean; cls: JumpClass };
+    const byClass: Record<JumpClass, Cut[]> = { soldier: [], demoman: [] };
     const seen: Record<string, true> = Object.create(null);
 
     for (const row of records) {
-      if (!row || finishByMap[row.map] !== row) continue;
+      if (!row || (row.type && row.type !== "map")) continue;
+      if (row.class !== "soldier" && row.class !== "demoman") continue;
+      const cls = recordClass(row);
       const step = nextGroupStep(row.placement ?? null);
       const info = plazaByName[row.map];
       if (!step || typeof row.duration !== "number") continue;
-      const rank = cutoffRank(info, jumpClass, step.group);
+      const rank = cutoffRank(info, cls, step.group);
       if (!info || typeof info.id !== "number" || rank == null) continue;
-      const key = `${jumpClass}:${info.id}:${rank}`;
+      const key = `${cls}:${info.id}:${rank}`;
       if (seen[key] || key in groupTimeCache || groupTimeFlight.current[key]) continue;
       seen[key] = true;
       const gain = groupPointGain(row);
-      cuts.push({
+      byClass[cls].push({
         id: info.id,
         rank,
         key,
         gain: gain ? gain.gain : 0,
         preferred: preferred.has(row.map),
+        cls,
       });
     }
-    cuts.sort((a, b) => {
-      if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
-      return b.gain - a.gain;
-    });
-    const batch = cuts.slice(0, 40);
-    if (!batch.length) return;
 
-    for (const cut of batch) groupTimeFlight.current[cut.key] = true;
-    const requested = jumpClass;
     let cancelled = false;
-    fetchRelayGroupTimes(
-      requested,
-      batch.map((c) => ({ id: c.id, rank: c.rank })),
-    )
-      .then((times) => {
-        if (cancelled) return;
-        setGroupTimeCache((prev) => {
-          const next = { ...prev };
-          const found: Record<string, true> = Object.create(null);
-          for (const row of times) {
-            const key = `${requested}:${row.id}:${row.rank}`;
-            next[key] = row.duration;
-            found[key] = true;
-          }
-          for (const cut of batch) {
-            delete groupTimeFlight.current[cut.key];
-            if (!found[cut.key] && !(cut.key in next)) next[cut.key] = false;
-          }
-          return next;
+    const run = (cls: JumpClass) => {
+      const cuts = byClass[cls]
+        .sort((a, b) => {
+          if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
+          return b.gain - a.gain;
+        })
+        .slice(0, 40);
+      if (!cuts.length) return;
+      for (const cut of cuts) groupTimeFlight.current[cut.key] = true;
+      fetchRelayGroupTimes(
+        cls,
+        cuts.map((c) => ({ id: c.id, rank: c.rank })),
+      )
+        .then((times) => {
+          if (cancelled) return;
+          setGroupTimeCache((prev) => {
+            const next = { ...prev };
+            const found: Record<string, true> = Object.create(null);
+            for (const row of times) {
+              const key = `${cls}:${row.id}:${row.rank}`;
+              next[key] = row.duration;
+              found[key] = true;
+            }
+            for (const cut of cuts) {
+              delete groupTimeFlight.current[cut.key];
+              if (!found[cut.key] && !(cut.key in next)) next[cut.key] = false;
+            }
+            return next;
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGroupTimeCache((prev) => {
+            const next = { ...prev };
+            for (const cut of cuts) {
+              delete groupTimeFlight.current[cut.key];
+              if (!(cut.key in next)) next[cut.key] = false;
+            }
+            return next;
+          });
         });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setGroupTimeCache((prev) => {
-          const next = { ...prev };
-          for (const cut of batch) {
-            delete groupTimeFlight.current[cut.key];
-            if (!(cut.key in next)) next[cut.key] = false;
-          }
-          return next;
-        });
-      });
+    };
+
+    run("soldier");
+    run("demoman");
 
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageItems, records, recordsState, jumpClass, plazaByName, finishByMap]);
+  }, [pageItems, records, recordsState, plazaByName, finishesByMap]);
 
   function clearFilters() {
     setQuery("");
@@ -855,9 +858,14 @@ export function MapsGallery() {
     const out: Record<string, number> = Object.create(null);
     if (!recommendOn) return out;
     for (const map of maps) {
-      if (finishByMap[map.name]) continue;
+      const finished = finishByMap[map.name];
+      if (finished) {
+        const gain = groupPointGain(finished);
+        if (gain && gain.gain > 0) out[map.name] = gain.gain;
+        continue;
+      }
       const pts = estimateMapPoints(map, jumpClass, records);
-      if (typeof pts === "number") out[map.name] = pts;
+      if (typeof pts === "number" && pts > 0) out[map.name] = pts;
     }
     for (const item of improvements) {
       if (item.gain > 0) out[item.map.name] = item.gain;
@@ -901,26 +909,15 @@ export function MapsGallery() {
     return row.group || groupName(row.placement ?? null) || "Done";
   }
 
-  /** Compact climb/status for the active Points class (card footer). */
-  function cardNote(map: MapRow): string {
-    const row = finishByMap[map.name];
+  /** Class-column climb line, e.g. `G4 · 39.99s→G3`. */
+  function classClimbLabel(row: PlazaRecord | undefined): string {
     if (!row) return "";
     const group = finishGroupLabel(row);
-    const improve = improveByMap[map.name];
-    if (improve) {
-      const left = formatTimeLeft(improve.timeLeft);
-      return [group, left ? `${left}→${improve.group}` : improve.group, `+${formatSuggestPoints(improve.gain)}`]
-        .filter(Boolean)
-        .join(" · ");
-    }
-    const parts: string[] = [];
-    if (group) parts.push(group);
-    if (typeof row.points === "number") parts.push(`${formatSuggestPoints(row.points)} pts`);
     const step = nextGroupStep(row.placement ?? null);
     const left = timeLeftFor(row);
     const label = left != null ? formatTimeLeft(left) : "";
-    if (step && label) parts.push(`${label}→${step.group}`);
-    return parts.join(" · ");
+    if (group && step && label) return `${group} · ${label}→${step.group}`;
+    return group;
   }
 
   /** Full Sol/Demo finish summary for the detail popup. */
@@ -932,20 +929,15 @@ export function MapsGallery() {
       const row = both[cls];
       if (!row) continue;
       const label = cls === "demoman" ? "Demo" : "Sol";
-      const group = finishGroupLabel(row);
+      const climb = classClimbLabel(row);
+      const gain = groupPointGain(row);
       const pts =
-        typeof row.points === "number" ? `${formatSuggestPoints(row.points)} pts` : "";
-      const improve = cls === jumpClass ? improveByMap[map.name] : null;
-      if (improve) {
-        const left = formatTimeLeft(improve.timeLeft);
-        bits.push(
-          [label, group, left ? `${left}→${improve.group}` : null, `+${formatSuggestPoints(improve.gain)}`]
-            .filter(Boolean)
-            .join(" · "),
-        );
-      } else {
-        bits.push([label, group, pts].filter(Boolean).join(" · "));
-      }
+        gain && gain.gain > 0
+          ? `+${formatSuggestPoints(gain.gain)}`
+          : typeof row.points === "number"
+            ? `${formatSuggestPoints(row.points)} pts`
+            : "";
+      bits.push([label, climb, pts].filter(Boolean).join(" · "));
     }
     return bits.join("  |  ");
   }
@@ -1279,11 +1271,15 @@ export function MapsGallery() {
           const style = url
             ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
             : undefined;
-          const note = cardNote(m);
           const finishes = finishesByMap[m.name];
           const solFinish = finishes?.soldier;
           const demFinish = finishes?.demoman;
+          const solClimb = classClimbLabel(solFinish);
+          const demClimb = classClimbLabel(demFinish);
           const intended = intendedFromPlaza(m.intendedClass);
+          const todoPts = suggestPointsByMap[m.name];
+          const todoPtsLabel =
+            typeof todoPts === "number" && todoPts > 0 ? `+${formatSuggestPoints(todoPts)}` : "";
           return (
             <button
               key={m.name}
@@ -1295,15 +1291,21 @@ export function MapsGallery() {
               <span className="plaza-map-overlay rich">
                 <span className="map-card-top">
                   <span className="plaza-map-name">{m.name}</span>
-                  {intended === "soldier" && (
-                    <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={26} height={26} />
-                  )}
-                  {intended === "demoman" && (
-                    <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={26} height={26} />
-                  )}
+                  <span className="map-card-intended" aria-label={`Intended: ${intended}`}>
+                    {(intended === "soldier" || intended === "both") && (
+                      <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={22} height={22} />
+                    )}
+                    {(intended === "demoman" || intended === "both") && (
+                      <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={22} height={22} />
+                    )}
+                  </span>
                 </span>
 
                 <span className="map-card-stack">
+                  <span className="map-card-class-labels">
+                    <span>Soldier</span>
+                    <span>Demoman</span>
+                  </span>
                   <span className="map-card-classes">
                     <span className={`map-card-class sol${solFinish ? " is-finished" : ""}`}>
                       <span className="map-card-pills">
@@ -1311,11 +1313,9 @@ export function MapsGallery() {
                         <span className={`rating-badge rating-${m.solRating ?? 0}`}>R{m.solRating ?? "—"}</span>
                       </span>
                       <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
-                      {solFinish && (
-                        <span className="map-card-finish-badge" title="Soldier finish">
-                          {finishGroupLabel(solFinish)}
-                        </span>
-                      )}
+                      <span className={`map-card-finish-badge${solClimb ? "" : " is-empty"}`} title="Soldier finish">
+                        {solClimb || "\u00a0"}
+                      </span>
                     </span>
                     <span className={`map-card-class demo${demFinish ? " is-finished" : ""}`}>
                       <span className="map-card-pills">
@@ -1323,11 +1323,9 @@ export function MapsGallery() {
                         <span className={`rating-badge rating-${m.demRating ?? 0}`}>R{m.demRating ?? "—"}</span>
                       </span>
                       <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
-                      {demFinish && (
-                        <span className="map-card-finish-badge" title="Demoman finish">
-                          {finishGroupLabel(demFinish)}
-                        </span>
-                      )}
+                      <span className={`map-card-finish-badge${demClimb ? "" : " is-empty"}`} title="Demoman finish">
+                        {demClimb || "\u00a0"}
+                      </span>
                     </span>
                   </span>
 
@@ -1356,53 +1354,33 @@ export function MapsGallery() {
                     </span>
                   )}
 
-                  {(note || recommendOn) && (
+                  {recommendOn && (
                     <span className="map-card-finish-row">
-                      {note && (
-                        <>
-                          <img
-                            src={jumpClass === "demoman" ? DEMOMAN_ICON : SOLDIER_ICON}
-                            alt=""
-                            className="map-card-finish-class"
-                            width={14}
-                            height={14}
-                            title={jumpClass === "demoman" ? "Demoman climb" : "Soldier climb"}
-                          />
-                          <span className="map-card-finish" title={note}>
-                            {note}
-                          </span>
-                        </>
-                      )}
-                      {recommendOn && (
-                        <span className="map-card-todo-row">
-                          {todoList.some((t) => t.name === m.name) ? (
-                            <button
-                              type="button"
-                              className="btn"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                removeTodo(m.name);
-                              }}
-                            >
-                              Remove
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-cta"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                addTodo(m.name, suggestPointsByMap[m.name]);
-                              }}
-                            >
-                              To-do
-                              {suggestPointsByMap[m.name]
-                                ? ` · ${formatSuggestPoints(suggestPointsByMap[m.name])}`
-                                : ""}
-                            </button>
-                          )}
-                        </span>
-                      )}
+                      <span className="map-card-todo-row">
+                        {todoList.some((t) => t.name === m.name) ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeTodo(m.name);
+                            }}
+                          >
+                            Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-cta"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addTodo(m.name, todoPts);
+                            }}
+                          >
+                            To-do{todoPtsLabel ? ` ${todoPtsLabel}` : ""}
+                          </button>
+                        )}
+                      </span>
                     </span>
                   )}
                 </span>

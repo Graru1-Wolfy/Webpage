@@ -51,7 +51,8 @@ export function matchesIntendedClass(
   const includes: TriClass[] = [];
   if (sol === "include") includes.push("soldier");
   if (dem === "include") includes.push("demoman");
-  if (includes.length && !includes.includes(cls)) return false;
+  // Both/unspecified intended maps match any include; single-class maps must match.
+  if (includes.length && cls != null && !includes.includes(cls)) return false;
   return true;
 }
 
