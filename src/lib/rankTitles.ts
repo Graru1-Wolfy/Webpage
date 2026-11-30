@@ -165,3 +165,38 @@ export function suggestedMinTierFromRank(rank: number | null | undefined): numbe
 
 /** Unit-test helper: expose ladder length. */
 export const RANK_TITLE_LADDER_SIZE = RANK_TITLE_LADDER.length;
+
+export type RankChoice = {
+  label: string;
+  maxRank: number;
+  minRank: number;
+};
+
+/** Selectable title targets for Points recommend (best → worst). */
+export function rankChoices(): RankChoice[] {
+  const out: RankChoice[] = [];
+  let prevMin = 1;
+  for (const [threshold, male] of RANK_TITLE_LADDER) {
+    if (!Number.isFinite(threshold)) break;
+    const maxRank = Math.floor(threshold);
+    out.push({ label: male, maxRank, minRank: prevMin });
+    prevMin = maxRank + 1;
+  }
+  return out;
+}
+
+/** Next better title step from a class rank (e.g. Plebeian IV → Plebeian V). */
+export function nextBetterChoice(rank: number | null | undefined): RankChoice | null {
+  if (rank == null || !Number.isFinite(Number(rank)) || Number(rank) <= 0) return null;
+  const r = Math.floor(Number(rank));
+  const choices = rankChoices();
+  const idx = choices.findIndex((c) => r >= c.minRank && r <= c.maxRank);
+  if (idx <= 0) return null;
+  return choices[idx - 1];
+}
+
+export function choiceByMaxRank(maxRank: number | null | undefined): RankChoice | null {
+  if (maxRank == null || !Number.isFinite(Number(maxRank))) return null;
+  const value = Math.floor(Number(maxRank));
+  return rankChoices().find((c) => c.maxRank === value) || null;
+}

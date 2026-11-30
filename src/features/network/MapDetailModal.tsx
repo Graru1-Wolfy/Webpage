@@ -97,7 +97,6 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
           <div className="map-card-classes">
             <div className="map-card-class sol">
               <div className="map-card-class-head">
-                <img src={SOLDIER_ICON} alt="" width={22} height={22} />
                 <span>Soldier</span>
               </div>
               <div className="map-card-pills">
@@ -108,7 +107,6 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
             </div>
             <div className="map-card-class demo">
               <div className="map-card-class-head">
-                <img src={DEMOMAN_ICON} alt="" width={22} height={22} />
                 <span>Demoman</span>
               </div>
               <div className="map-card-pills">

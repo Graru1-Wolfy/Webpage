@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestedMinTierFromRank, titleFromRank } from "./rankTitles";
+import { nextBetterChoice, suggestedMinTierFromRank, titleFromRank } from "./rankTitles";
 
 describe("titleFromRank (Plaza ladder)", () => {
   it("maps Graru1-like ranks to Plebeian V, not I", () => {
@@ -24,5 +24,10 @@ describe("titleFromRank (Plaza ladder)", () => {
   it("suggests tier 4+ for Plebeian ranks", () => {
     expect(suggestedMinTierFromRank(1156)).toBe(4);
     expect(suggestedMinTierFromRank(1017)).toBe(4);
+  });
+
+  it("steps Plebeian IV toward Plebeian V", () => {
+    expect(nextBetterChoice(1600)?.label).toBe("Plebeian V");
+    expect(nextBetterChoice(1156)?.label).toBe("Jester I");
   });
 });

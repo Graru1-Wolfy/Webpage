@@ -634,10 +634,30 @@ a.seg-btn {
 }
 
 .tier-badge.active,
-.rating-badge.active {
+.rating-badge.active,
+.tier-badge.filter-include,
+.rating-badge.filter-include,
+.intended-class-btn.filter-include {
   opacity: 1;
   transform: translateY(-1px);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 2px #3dba6f;
+}
+
+.tier-badge.filter-exclude,
+.rating-badge.filter-exclude,
+.intended-class-btn.filter-exclude {
+  opacity: 1;
+  box-shadow: 0 0 0 2px #d64545;
+}
+
+.tag-pill.filter-include {
+  box-shadow: 0 0 0 2px #3dba6f;
+}
+
+.tag-pill.filter-tag-exclude {
+  opacity: 0.45;
+  text-decoration: line-through;
+  filter: grayscale(0.85);
 }
 
 .tier-1 { background: #5b8def; }
@@ -667,29 +687,66 @@ a.seg-btn {
   min-width: 3.2rem;
   height: 2.2rem;
   padding: 0 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
   border: 1px solid var(--line);
-  border-radius: var(--radius-chrome);
+  border-radius: 8px;
   background: var(--bg-elev);
-  color: var(--muted);
-  font-family: var(--font-subtitle);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  color: inherit;
   cursor: pointer;
 }
 
-.intended-class-btn.sol.active {
-  color: var(--sol, #e8a060);
-  border-color: color-mix(in srgb, var(--sol, #e8a060) 55%, var(--line));
-  background: color-mix(in srgb, var(--sol, #e8a060) 16%, var(--bg-elev));
+.intended-class-btn.icon-only {
+  min-width: 2.6rem;
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0.2rem;
 }
 
-.intended-class-btn.demo.active {
-  color: var(--demo, #6db3e8);
-  border-color: color-mix(in srgb, var(--demo, #6db3e8) 55%, var(--line));
-  background: color-mix(in srgb, var(--demo, #6db3e8) 16%, var(--bg-elev));
+.intended-class-btn img {
+  image-rendering: pixelated;
+  display: block;
 }
+
+.recommend-class-btn img {
+  image-rendering: pixelated;
+  margin-right: 0.2rem;
+  vertical-align: middle;
+}
+
+.points-todo-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.points-todo-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  font-size: 0.85rem;
+}
+
+.map-card-todo-row {
+  display: flex;
+  margin-top: 0.25rem;
+}
+
+.map-card-todo-row .btn {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.55rem;
+}
+
 
 .maps-compact-controls {
   display: flex;
@@ -797,15 +854,16 @@ a.seg-btn {
 
 .plaza-map-card.rich {
   aspect-ratio: 3 / 4;
-  min-height: 360px;
 }
 
 .plaza-map-card.has-map-bg {
+  background-color: #0a0c10;
   background-image:
-    linear-gradient(to top, rgba(6, 8, 12, 0.94) 0%, rgba(6, 8, 12, 0.72) 42%, rgba(6, 8, 12, 0.28) 70%, transparent 100%),
+    linear-gradient(to top, rgba(6, 8, 12, 0.92) 0%, rgba(6, 8, 12, 0.55) 38%, rgba(6, 8, 12, 0.15) 68%, transparent 100%),
     var(--map-bg);
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
 }
 
 .plaza-map-card:hover,
@@ -826,9 +884,9 @@ a.seg-btn {
 .plaza-map-overlay.rich {
   inset: 0;
   justify-content: flex-end;
-  gap: 0.45rem;
-  padding: 0.85rem;
-  background: linear-gradient(to top, rgba(4, 6, 10, 0.88) 35%, rgba(4, 6, 10, 0.2) 100%);
+  gap: 0.4rem;
+  padding: 0.75rem;
+  background: transparent;
 }
 
 .map-card-top {

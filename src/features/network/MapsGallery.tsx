@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import {
   getDetailedMaps,
   getPlayerStats,
+  getRanks,
   pickClassDifficulty,
   searchPlayersAndMaps,
 } from "../../lib/tempusClient";
@@ -13,7 +14,22 @@ import {
 } from "../../lib/plazaRelay";
 import { ALL_PLAZA_TAGS, resolveMapBackground } from "../../lib/plazaMaps";
 import { loadStoredId, resolveAndSetPlayer } from "../../lib/profileStore";
-import { titleFromRank } from "../../lib/rankTitles";
+import {
+  choiceByMaxRank,
+  nextBetterChoice,
+  rankChoices,
+  titleFromRank,
+} from "../../lib/rankTitles";
+import {
+  type Tri,
+  type TriMap,
+  cycleTriFlag,
+  cycleTriMap,
+  matchesIntendedClass,
+  matchesTags,
+  matchesTriValue,
+  triClassName,
+} from "../../lib/filterTriState";
 import {
   type CatalogMap,
   type ImprovementItem,
@@ -67,26 +83,57 @@ type PlayerStats = {
 const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0] as const;
 const RATINGS = [1, 2, 3, 4] as const;
 const PAGE_SIZE = 24;
+const RANK_CHOICES = rankChoices();
 
-function toggleNum(list: number[], value: number) {
-  return list.includes(value) ? list.filter((n) => n !== value) : [...list, value];
+type FinishedMode = "all" | "hide" | "only";
+type TodoItem = { name: string; points: number };
+
+type RankBoundary = {
+  rank: number | null;
+  points: number | null;
+  belowRank: number | null;
+  belowPoints: number | null;
+};
+
+function rankBoundary(
+  players: Array<{ rank?: number; points?: number }> | null | undefined,
+  maxRank: number,
+): RankBoundary {
+  let at: { rank: number; points: number } | null = null;
+  let after: { rank: number; points: number } | null = null;
+  for (const player of players || []) {
+    if (!player || typeof player.rank !== "number" || typeof player.points !== "number") continue;
+    if (player.rank <= maxRank && (!at || player.rank > at.rank)) {
+      at = { rank: player.rank, points: player.points };
+    }
+    if (player.rank > maxRank && (!after || player.rank < after.rank)) {
+      after = { rank: player.rank, points: player.points };
+    }
+  }
+  return {
+    rank: at?.rank ?? null,
+    points: at?.points ?? null,
+    belowRank: after?.rank ?? null,
+    belowPoints: after?.points ?? null,
+  };
 }
 
-function matchesTier(value: number | null | undefined, selected: number[]) {
-  if (!selected.length) return true;
-  const tier = value == null ? 0 : Number(value);
-  return selected.includes(tier);
-}
-
-function matchesRating(value: number | null | undefined, selected: number[]) {
-  if (!selected.length) return true;
-  if (value == null) return false;
-  return selected.includes(Number(value));
-}
-
-function jumpClassFromIntended(wantSol: boolean, wantDemo: boolean): JumpClass {
-  if (wantDemo && !wantSol) return "demoman";
-  return "soldier";
+async function fetchRankBoundary(classId: 3 | 4, maxRank: number): Promise<RankBoundary> {
+  const read = async (start: number) => {
+    const data = (await getRanks(classId, start)) as {
+      players?: Array<{ rank?: number; points?: number }>;
+    };
+    return rankBoundary(data.players, maxRank);
+  };
+  const first = await read(maxRank);
+  if ((first.points != null && first.belowPoints != null) || maxRank <= 1) return first;
+  const wider = await read(Math.max(1, maxRank - 49));
+  return {
+    rank: first.rank ?? wider.rank,
+    points: first.points ?? wider.points,
+    belowRank: first.belowRank ?? wider.belowRank,
+    belowPoints: first.belowPoints ?? wider.belowPoints,
+  };
 }
 
 function relayMapToPlaza(m: RelayMap): PlazaMapInfo {
@@ -255,21 +302,28 @@ export function MapsGallery() {
   const [relayNote, setRelayNote] = useState<string | null>(null);
   const [bg, setBg] = useState<Record<string, string>>({});
   const [plazaTags, setPlazaTags] = useState<string[]>([]);
+  const [plazaTagsExclude, setPlazaTagsExclude] = useState<string[]>([]);
   const [tagModal, setTagModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [page, setPage] = useState(0);
 
-  const [solTiers, setSolTiers] = useState<number[]>([]);
-  const [demTiers, setDemTiers] = useState<number[]>([]);
-  const [solRatings, setSolRatings] = useState<number[]>([]);
-  const [demRatings, setDemRatings] = useState<number[]>([]);
-  const [wantSol, setWantSol] = useState(false);
-  const [wantDemo, setWantDemo] = useState(false);
+  const [solTiers, setSolTiers] = useState<TriMap>({});
+  const [demTiers, setDemTiers] = useState<TriMap>({});
+  const [solRatings, setSolRatings] = useState<TriMap>({});
+  const [demRatings, setDemRatings] = useState<TriMap>({});
+  const [intendedSol, setIntendedSol] = useState<Tri | null>(null);
+  const [intendedDem, setIntendedDem] = useState<Tri | null>(null);
 
   const [recommendOn, setRecommendOn] = useState(false);
   const [goal, setGoal] = useState<SuggestGoal>("practice");
-  const [showFinished, setShowFinished] = useState(true);
+  const [finishedMode, setFinishedMode] = useState<FinishedMode>("all");
   const [tierCapChoice, setTierCapChoice] = useState<number | null>(null);
+  const [recommendClass, setRecommendClass] = useState<JumpClass>("soldier");
+  const [titleTarget, setTitleTarget] = useState<number | null>(null);
+  const [customRank, setCustomRank] = useState("");
+  const [targetBoundary, setTargetBoundary] = useState<RankBoundary | null>(null);
+  const [targetState, setTargetState] = useState<"idle" | "loading" | "ready" | "missing">("idle");
+  const [todoList, setTodoList] = useState<TodoItem[]>([]);
   const [player, setPlayer] = useState<PlayerHit | null>(null);
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [records, setRecords] = useState<PlazaRecord[] | null>(null);
@@ -283,7 +337,7 @@ export function MapsGallery() {
   const [groupTimeCache, setGroupTimeCache] = useState<Record<string, number | false>>({});
   const groupTimeFlight = useRef<Record<string, true>>({});
 
-  const jumpClass = jumpClassFromIntended(wantSol, wantDemo);
+  const jumpClass = recommendClass;
   const plazaByName = useMemo(() => {
     const map: Record<string, PlazaMapInfo> = Object.create(null);
     for (const info of plazaMaps) {
@@ -321,6 +375,9 @@ export function MapsGallery() {
     setPlazaRanks(null);
     setRecordsState("loading");
     setTierCapChoice(null);
+    setTodoList([]);
+    setTitleTarget(null);
+    setCustomRank("");
     setGroupTimeCache({});
     groupTimeFlight.current = {};
     setRecommendStatus(`Loading Tempus profile and finished maps for ${hit.name}.`);
@@ -496,19 +553,26 @@ export function MapsGallery() {
         : typeof classRank.points === "number"
           ? classRank.points
           : null;
-    const gap =
-      plazaStanding &&
-      typeof plazaStanding.points === "number" &&
-      typeof plazaStanding.next_points === "number"
-        ? plazaStanding.next_points - plazaStanding.points
+    const targetPts =
+      goal === "points" && targetState === "ready" && typeof targetBoundary?.points === "number"
+        ? targetBoundary.points
         : null;
+    const gap =
+      goal === "points" && targetPts != null && points != null
+        ? targetPts - points
+        : plazaStanding &&
+            typeof plazaStanding.points === "number" &&
+            typeof plazaStanding.next_points === "number"
+          ? plazaStanding.next_points - plazaStanding.points
+          : null;
     const label = jumpClass === "demoman" ? "Demoman" : "Soldier";
     const title = titleFromRank(rank).title;
     const source = plazaStanding ? "Tempus Plaza" : "the Tempus profile";
     const catalog = maps as CatalogMap[];
+    const includeFinished = finishedMode !== "hide";
 
     if (recordsState === "ready" && records && establishedTier(records, jumpClass) > 0) {
-      const selected = selectSuggestions(catalog, {
+      let selected = selectSuggestions(catalog, {
         jumpClass,
         goal,
         records,
@@ -516,9 +580,15 @@ export function MapsGallery() {
         maxTier: tierCapChoice,
         gap,
         limit: 2000,
-        includeFinished: showFinished,
+        includeFinished,
         improvements,
       });
+      if (finishedMode === "only") {
+        selected = {
+          ...selected,
+          items: selected.items.filter((item) => item.finished || item.improve),
+        };
+      }
       return { kind: "rich" as const, selected, rank, points, title, label, gap, source };
     }
 
@@ -526,7 +596,9 @@ export function MapsGallery() {
     const finished = recordsState === "ready" ? finishedMapNames(records, jumpClass) : null;
     const items = catalog
       .filter((map) => {
-        if (!showFinished && finished?.[map.name]) return false;
+        const isFinished = !!finished?.[map.name];
+        if (finishedMode === "hide" && isFinished) return false;
+        if (finishedMode === "only" && !isFinished) return false;
         const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
         if (!tier) return false;
         return tier >= band.min && tier <= band.max;
@@ -540,6 +612,7 @@ export function MapsGallery() {
         map,
         tier: (jumpClass === "demoman" ? map.demTier : map.solTier) || 1,
         finished: !!finished?.[map.name],
+        points: null as number | null,
       }));
     return {
       kind: "band" as const,
@@ -568,8 +641,10 @@ export function MapsGallery() {
     plazaMaps,
     goal,
     tierCapChoice,
-    showFinished,
+    finishedMode,
     improvements,
+    targetBoundary,
+    targetState,
   ]);
 
   const recommendNames = useMemo(() => {
@@ -615,12 +690,16 @@ export function MapsGallery() {
             ? `tier ${band.min} and above`
             : `tiers ${band.min}–${band.max}`;
       sentence += ` Suggested ${tierText}.`;
+      const finishedNote =
+        finishedMode === "all"
+          ? " Finished maps stay visible."
+          : finishedMode === "hide"
+            ? " Finished maps are hidden."
+            : " Only finished maps are shown.";
       setRecommendDetail(
         `This tier band is a suggestion from class rank and completion count.${
           recordsState === "ready"
-            ? showFinished
-              ? " Finished maps stay visible until you hide them."
-              : " Finished maps are hidden for this visit."
+            ? finishedNote
             : recordsState === "loading"
               ? " Finished maps from Tempus Plaza are still loading."
               : " Tempus Plaza finished maps were unavailable, so a suggestion may already be completed."
@@ -634,33 +713,32 @@ export function MapsGallery() {
       if (goal === "points") {
         detail += " Point values use the Tempus Plaza calculator for the usual group on that tier.";
         if (recommendResult.gap != null && recommendResult.gap > 0) {
-          detail += ` About ${Math.round(recommendResult.gap).toLocaleString()} points remain to the next Plaza rank step.`;
+          detail += ` About ${Math.round(recommendResult.gap).toLocaleString()} points remain to the chosen target.`;
         }
       }
-      detail += showFinished
-        ? " Finished maps stay visible until you hide them."
-        : " Finished maps are hidden for this visit.";
+      detail +=
+        finishedMode === "all"
+          ? " Finished maps stay visible."
+          : finishedMode === "hide"
+            ? " Finished maps are hidden."
+            : " Only finished maps are shown.";
       setRecommendDetail(detail);
     }
     setRecommendStatus(sentence);
-  }, [player, recommendResult, recommendOn, records, jumpClass, recordsState, showFinished, goal]);
+  }, [player, recommendResult, recommendOn, records, jumpClass, recordsState, finishedMode, goal]);
 
   function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
     if (q && !m.name.toLowerCase().includes(q) && !(m.authors || "").toLowerCase().includes(q)) {
       return false;
     }
-    if (!matchesTier(m.solTier, solTiers)) return false;
-    if (!matchesTier(m.demTier, demTiers)) return false;
-    if (!matchesRating(m.solRating, solRatings)) return false;
-    if (!matchesRating(m.demRating, demRatings)) return false;
-    if (wantSol && !(m.solTier != null && m.solTier > 0)) return false;
-    if (wantDemo && !(m.demTier != null && m.demTier > 0)) return false;
+    if (!matchesTriValue(m.solTier, solTiers)) return false;
+    if (!matchesTriValue(m.demTier, demTiers)) return false;
+    if (!matchesTriValue(m.solRating, solRatings)) return false;
+    if (!matchesTriValue(m.demRating, demRatings)) return false;
+    if (!matchesIntendedClass(m.intendedClass, intendedSol, intendedDem)) return false;
     if (recommendNames && !recommendNames[m.name]) return false;
-    if (includeTags && plazaTags.length) {
-      const have = new Set(m.tags.map((t) => t.name.toLowerCase()));
-      if (!plazaTags.every((t) => have.has(t.toLowerCase()))) return false;
-    }
+    if (includeTags && !matchesTags(m.tags, plazaTags, plazaTagsExclude)) return false;
     return true;
   }
 
@@ -674,9 +752,10 @@ export function MapsGallery() {
     demTiers,
     solRatings,
     demRatings,
-    wantSol,
-    wantDemo,
+    intendedSol,
+    intendedDem,
     plazaTags,
+    plazaTagsExclude,
     recommendNames,
   ]);
 
@@ -702,8 +781,8 @@ export function MapsGallery() {
     demTiers,
     solRatings,
     demRatings,
-    wantSol,
-    wantDemo,
+    intendedSol,
+    intendedDem,
     recommendNames,
   ]);
 
@@ -716,7 +795,60 @@ export function MapsGallery() {
 
   useEffect(() => {
     setPage(0);
-  }, [query, solTiers, demTiers, solRatings, demRatings, wantSol, wantDemo, plazaTags, recommendNames, goal]);
+  }, [
+    query,
+    solTiers,
+    demTiers,
+    solRatings,
+    demRatings,
+    intendedSol,
+    intendedDem,
+    plazaTags,
+    plazaTagsExclude,
+    recommendNames,
+    goal,
+    finishedMode,
+  ]);
+
+  // Load Tempus points at the chosen Points target (title band or custom rank).
+  useEffect(() => {
+    if (!recommendOn || goal !== "points" || !player) {
+      setTargetBoundary(null);
+      setTargetState("idle");
+      return;
+    }
+    const custom = Number(customRank);
+    const auto = recommendResult?.rank != null ? nextBetterChoice(recommendResult.rank) : null;
+    const maxRank =
+      Number.isFinite(custom) && custom >= 1
+        ? Math.floor(custom)
+        : titleTarget != null
+          ? titleTarget
+          : auto?.maxRank ?? null;
+    if (maxRank == null) {
+      setTargetBoundary(null);
+      setTargetState("idle");
+      return;
+    }
+    let cancelled = false;
+    setTargetState("loading");
+    const classId = jumpClass === "demoman" ? 4 : 3;
+    fetchRankBoundary(classId as 3 | 4, maxRank)
+      .then((boundary) => {
+        if (cancelled) return;
+        setTargetBoundary(boundary);
+        setTargetState(boundary.points == null ? "missing" : "ready");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTargetBoundary(null);
+        setTargetState("missing");
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recommendOn, goal, player, jumpClass, titleTarget, customRank, recommendResult?.rank]);
 
   useEffect(() => {
     let cancelled = false;
@@ -813,13 +945,46 @@ export function MapsGallery() {
 
   function clearFilters() {
     setQuery("");
-    setSolTiers([]);
-    setDemTiers([]);
-    setSolRatings([]);
-    setDemRatings([]);
-    setWantSol(false);
-    setWantDemo(false);
+    setSolTiers({});
+    setDemTiers({});
+    setSolRatings({});
+    setDemRatings({});
+    setIntendedSol(null);
+    setIntendedDem(null);
     setPlazaTags([]);
+    setPlazaTagsExclude([]);
+  }
+
+  const suggestPointsByMap = useMemo(() => {
+    const out: Record<string, number> = Object.create(null);
+    if (!recommendResult) return out;
+    for (const item of recommendResult.selected.items) {
+      if (typeof item.points === "number") out[item.map.name] = item.points;
+    }
+    return out;
+  }, [recommendResult]);
+
+  const todoPoints = todoList.reduce((sum, item) => sum + item.points, 0);
+  const remainingGap =
+    recommendResult?.gap != null ? Math.max(0, recommendResult.gap - todoPoints) : null;
+  const activeTargetLabel = (() => {
+    const custom = Number(customRank);
+    if (Number.isFinite(custom) && custom >= 1) {
+      return `rank #${Math.floor(custom).toLocaleString()}`;
+    }
+    if (titleTarget != null) return choiceByMaxRank(titleTarget)?.label || `rank ≤ ${titleTarget}`;
+    const auto = recommendResult?.rank != null ? nextBetterChoice(recommendResult.rank) : null;
+    return auto?.label || "next title";
+  })();
+
+  function addTodo(name: string, points: number | null | undefined) {
+    if (todoList.some((t) => t.name === name)) return;
+    const pts = typeof points === "number" && points > 0 ? points : 0;
+    setTodoList((prev) => [...prev, { name, points: pts }]);
+  }
+
+  function removeTodo(name: string) {
+    setTodoList((prev) => prev.filter((t) => t.name !== name));
   }
 
   function pickRandom() {
@@ -907,34 +1072,65 @@ export function MapsGallery() {
         </form>
 
         {player && (
-          <div className="seg" style={{ marginTop: "0.55rem" }}>
-            {(
-              [
-                ["practice", "Practice"],
-                ["improve", "Step up"],
-                ["points", "Points"],
-              ] as const
-            ).map(([id, label]) => (
+          <>
+            <div className="seg" style={{ marginTop: "0.55rem" }}>
               <button
-                key={id}
                 type="button"
-                className={`seg-btn${goal === id ? " active" : ""}`}
-                onClick={() => {
-                  setGoal(id);
-                  setRecommendOn(true);
-                }}
+                className={`seg-btn recommend-class-btn${recommendClass === "soldier" ? " active" : ""}`}
+                onClick={() => setRecommendClass("soldier")}
+                title="Recommend Soldier"
               >
-                {label}
+                <img src={SOLDIER_ICON} alt="" width={18} height={18} />
+                Soldier
               </button>
-            ))}
-            <button
-              type="button"
-              className={`seg-btn${showFinished ? " active" : ""}`}
-              onClick={() => setShowFinished((v) => !v)}
-            >
-              {showFinished ? "Showing finished" : "Hide finished"}
-            </button>
-          </div>
+              <button
+                type="button"
+                className={`seg-btn recommend-class-btn${recommendClass === "demoman" ? " active" : ""}`}
+                onClick={() => setRecommendClass("demoman")}
+                title="Recommend Demoman"
+              >
+                <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
+                Demoman
+              </button>
+            </div>
+            <div className="seg" style={{ marginTop: "0.4rem" }}>
+              {(
+                [
+                  ["practice", "Practice"],
+                  ["improve", "Step up"],
+                  ["points", "Points"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`seg-btn${goal === id ? " active" : ""}`}
+                  onClick={() => {
+                    setGoal(id);
+                    setRecommendOn(true);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              {(
+                [
+                  ["all", "Show finished"],
+                  ["hide", "Hide finished"],
+                  ["only", "Finished only"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`seg-btn${finishedMode === id ? " active" : ""}`}
+                  onClick={() => setFinishedMode(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
         )}
 
         {recommendOn && recommendResult?.kind === "rich" && established > 0 && (
@@ -962,6 +1158,72 @@ export function MapsGallery() {
           </div>
         )}
 
+        {recommendOn && goal === "points" && player && (
+          <div className="points-target-panel" style={{ marginTop: "0.65rem" }}>
+            <div className="toolbar" style={{ flexWrap: "wrap", gap: "0.45rem" }}>
+              <label className="muted" style={{ fontSize: "0.85rem" }}>
+                Target title
+                <select
+                  value={titleTarget ?? ""}
+                  onChange={(e) => {
+                    setCustomRank("");
+                    setTitleTarget(e.target.value ? Number(e.target.value) : null);
+                  }}
+                  style={{ marginLeft: "0.35rem" }}
+                >
+                  <option value="">Auto ({nextBetterChoice(recommendResult?.rank)?.label || "next"})</option>
+                  {RANK_CHOICES.map((choice) => (
+                    <option key={choice.maxRank} value={choice.maxRank}>
+                      {choice.label} · ranks {choice.minRank.toLocaleString()}–{choice.maxRank.toLocaleString()}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="muted" style={{ fontSize: "0.85rem" }}>
+                or rank #
+                <input
+                  value={customRank}
+                  onChange={(e) => {
+                    setCustomRank(e.target.value);
+                    if (e.target.value.trim()) setTitleTarget(null);
+                  }}
+                  inputMode="numeric"
+                  placeholder="e.g. 1300"
+                  style={{ marginLeft: "0.35rem", width: "5.5rem" }}
+                />
+              </label>
+            </div>
+            <p style={{ margin: "0.45rem 0 0", fontSize: "0.88rem" }}>
+              Aiming for <strong>{activeTargetLabel}</strong>
+              {targetState === "loading"
+                ? " · loading points…"
+                : targetState === "ready" && recommendResult?.gap != null
+                  ? ` · ${Math.round(recommendResult.gap).toLocaleString()} pts gap`
+                  : targetState === "missing"
+                    ? " · points unavailable"
+                    : ""}
+              {remainingGap != null && todoList.length > 0
+                ? ` · ${Math.round(remainingGap).toLocaleString()} pts left after to-do`
+                : ""}
+            </p>
+            {todoList.length > 0 && (
+              <ul className="points-todo-list">
+                {todoList.map((item) => (
+                  <li key={item.name}>
+                    <span>
+                      {item.name}
+                      {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
+                    </span>
+                    <button type="button" className="btn" onClick={() => removeTodo(item.name)}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {recommendStatus && (
           <p style={{ margin: "0.65rem 0 0", fontSize: "0.92rem" }}>{recommendStatus}</p>
         )}
@@ -970,9 +1232,6 @@ export function MapsGallery() {
             {recommendDetail}
           </p>
         )}
-        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
-          Recommend class follows Intended Class (Sol-only → Soldier, Demo-only → Demoman; otherwise Soldier).
-        </p>
       </div>
 
       <div className="maps-filter-section panel">
@@ -984,9 +1243,10 @@ export function MapsGallery() {
                 <button
                   key={`sol-t-${t}`}
                   type="button"
-                  className={`tier-badge tier-${t}${solTiers.includes(t) ? " active" : ""}`}
-                  aria-pressed={solTiers.includes(t)}
-                  onClick={() => setSolTiers((prev) => toggleNum(prev, t))}
+                  className={`tier-badge tier-${t}${triClassName(solTiers[t])}`}
+                  aria-pressed={solTiers[t] === "include"}
+                  title="Click: include → exclude → none"
+                  onClick={() => setSolTiers((prev) => cycleTriMap(prev, t))}
                 >
                   {t}
                 </button>
@@ -1000,9 +1260,10 @@ export function MapsGallery() {
                 <button
                   key={`dem-t-${t}`}
                   type="button"
-                  className={`tier-badge tier-${t}${demTiers.includes(t) ? " active" : ""}`}
-                  aria-pressed={demTiers.includes(t)}
-                  onClick={() => setDemTiers((prev) => toggleNum(prev, t))}
+                  className={`tier-badge tier-${t}${triClassName(demTiers[t])}`}
+                  aria-pressed={demTiers[t] === "include"}
+                  title="Click: include → exclude → none"
+                  onClick={() => setDemTiers((prev) => cycleTriMap(prev, t))}
                 >
                   {t}
                 </button>
@@ -1019,9 +1280,10 @@ export function MapsGallery() {
                 <button
                   key={`sol-r-${r}`}
                   type="button"
-                  className={`rating-badge rating-${r}${solRatings.includes(r) ? " active" : ""}`}
-                  aria-pressed={solRatings.includes(r)}
-                  onClick={() => setSolRatings((prev) => toggleNum(prev, r))}
+                  className={`rating-badge rating-${r}${triClassName(solRatings[r])}`}
+                  aria-pressed={solRatings[r] === "include"}
+                  title="Click: include → exclude → none"
+                  onClick={() => setSolRatings((prev) => cycleTriMap(prev, r))}
                 >
                   {r}
                 </button>
@@ -1034,21 +1296,21 @@ export function MapsGallery() {
             <div className="intended-class-buttons">
               <button
                 type="button"
-                className={`intended-class-btn sol${wantSol ? " active" : ""}`}
-                aria-pressed={wantSol}
-                title="Soldier"
-                onClick={() => setWantSol((v) => !v)}
+                className={`intended-class-btn icon-only${triClassName(intendedSol || undefined)}`}
+                aria-pressed={intendedSol === "include"}
+                title="Soldier intended — include → exclude → none"
+                onClick={() => setIntendedSol((prev) => cycleTriFlag(prev))}
               >
-                Sol
+                <img src={SOLDIER_ICON} alt="Soldier intended" width={28} height={28} />
               </button>
               <button
                 type="button"
-                className={`intended-class-btn demo${wantDemo ? " active" : ""}`}
-                aria-pressed={wantDemo}
-                title="Demoman"
-                onClick={() => setWantDemo((v) => !v)}
+                className={`intended-class-btn icon-only${triClassName(intendedDem || undefined)}`}
+                aria-pressed={intendedDem === "include"}
+                title="Demoman intended — include → exclude → none"
+                onClick={() => setIntendedDem((prev) => cycleTriFlag(prev))}
               >
-                Demo
+                <img src={DEMOMAN_ICON} alt="Demoman intended" width={28} height={28} />
               </button>
             </div>
           </div>
@@ -1060,9 +1322,10 @@ export function MapsGallery() {
                 <button
                   key={`dem-r-${r}`}
                   type="button"
-                  className={`rating-badge rating-${r}${demRatings.includes(r) ? " active" : ""}`}
-                  aria-pressed={demRatings.includes(r)}
-                  onClick={() => setDemRatings((prev) => toggleNum(prev, r))}
+                  className={`rating-badge rating-${r}${triClassName(demRatings[r])}`}
+                  aria-pressed={demRatings[r] === "include"}
+                  title="Click: include → exclude → none"
+                  onClick={() => setDemRatings((prev) => cycleTriMap(prev, r))}
                 >
                   {r}
                 </button>
@@ -1074,10 +1337,13 @@ export function MapsGallery() {
         <div className="maps-compact-controls">
           <button
             type="button"
-            className={`filter-btn${plazaTags.length ? " active" : ""}`}
+            className={`filter-btn${plazaTags.length || plazaTagsExclude.length ? " active" : ""}`}
             onClick={() => setTagModal(true)}
           >
-            Tags{plazaTags.length ? ` (${plazaTags.length})` : ""}
+            Tags
+            {plazaTags.length || plazaTagsExclude.length
+              ? ` (+${plazaTags.length}/−${plazaTagsExclude.length})`
+              : ""}
           </button>
           <button type="button" className="filter-btn" onClick={clearFilters}>
             Clear
@@ -1138,23 +1404,16 @@ export function MapsGallery() {
                 <span className="map-card-top">
                   <span className="plaza-map-name">{m.name}</span>
                   {intended === "soldier" && (
-                    <img src={SOLDIER_ICON} alt="Soldier" className="class-icon-badge" width={32} height={32} />
+                    <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={32} height={32} />
                   )}
                   {intended === "demoman" && (
-                    <img src={DEMOMAN_ICON} alt="Demoman" className="class-icon-badge" width={32} height={32} />
-                  )}
-                  {!intended && (
-                    <span className="map-card-intended-both" aria-hidden>
-                      <img src={SOLDIER_ICON} alt="" width={22} height={22} />
-                      <img src={DEMOMAN_ICON} alt="" width={22} height={22} />
-                    </span>
+                    <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={32} height={32} />
                   )}
                 </span>
 
                 <span className="map-card-classes">
                   <span className="map-card-class sol">
                     <span className="map-card-class-head">
-                      <img src={SOLDIER_ICON} alt="" width={18} height={18} />
                       <span>Soldier</span>
                     </span>
                     <span className="map-card-pills">
@@ -1165,7 +1424,6 @@ export function MapsGallery() {
                   </span>
                   <span className="map-card-class demo">
                     <span className="map-card-class-head">
-                      <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
                       <span>Demoman</span>
                     </span>
                     <span className="map-card-pills">
@@ -1203,6 +1461,36 @@ export function MapsGallery() {
 
                 {note && <span className="map-card-finish">{note}</span>}
                 {dateLabel && <span className="map-card-date">Date Added: {dateLabel}</span>}
+                {recommendOn && goal === "points" && (
+                  <span className="map-card-todo-row">
+                    {todoList.some((t) => t.name === m.name) ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeTodo(m.name);
+                        }}
+                      >
+                        Remove to-do
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-cta"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addTodo(m.name, suggestPointsByMap[m.name]);
+                        }}
+                      >
+                        Add to-do
+                        {suggestPointsByMap[m.name]
+                          ? ` · ${formatSuggestPoints(suggestPointsByMap[m.name])} pts`
+                          : ""}
+                      </button>
+                    )}
+                  </span>
+                )}
               </span>
             </button>
           );
@@ -1249,8 +1537,12 @@ export function MapsGallery() {
       <MapTagFilterModal
         open={tagModal}
         plazaTags={plazaTags}
+        plazaTagsExclude={plazaTagsExclude}
         tagCounts={tagCounts}
-        onChangePlaza={setPlazaTags}
+        onChangePlaza={(include, exclude) => {
+          setPlazaTags(include);
+          setPlazaTagsExclude(exclude);
+        }}
         onClose={() => setTagModal(false)}
       />
     </div>

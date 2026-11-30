@@ -1,18 +1,23 @@
 import { PLAZA_TAG_GROUPS } from "../../lib/plazaMaps";
+import { cycleTagLists } from "../../lib/filterTriState";
 
 type Props = {
   open: boolean;
   plazaTags: string[];
+  plazaTagsExclude: string[];
   tagCounts: Record<string, number>;
-  onChangePlaza: (tags: string[]) => void;
+  onChangePlaza: (include: string[], exclude: string[]) => void;
   onClose: () => void;
 };
 
-function toggle(list: string[], tag: string) {
-  return list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag];
-}
-
-export function MapTagFilterModal({ open, plazaTags, tagCounts, onChangePlaza, onClose }: Props) {
+export function MapTagFilterModal({
+  open,
+  plazaTags,
+  plazaTagsExclude,
+  tagCounts,
+  onChangePlaza,
+  onClose,
+}: Props) {
   if (!open) return null;
 
   return (
@@ -31,8 +36,8 @@ export function MapTagFilterModal({ open, plazaTags, tagCounts, onChangePlaza, o
           </button>
         </header>
         <p className="tag-modal-note">
-          Counts update with the current Maps filters (tiers, ratings, intended class, search, and
-          Recommend). Gameplay tags come from Tempus Plaza when the relay is allowed.
+          Click cycles: none → include (green) → exclude (strikethrough) → none. Counts follow the
+          current Maps filters and Recommend mode.
         </p>
 
         {PLAZA_TAG_GROUPS.map((group) => (
@@ -41,13 +46,18 @@ export function MapTagFilterModal({ open, plazaTags, tagCounts, onChangePlaza, o
             <div className="tag-modal-chips">
               {group.tags.map((tag) => {
                 const count = tagCounts[tag] ?? 0;
+                const included = plazaTags.includes(tag);
+                const excluded = plazaTagsExclude.includes(tag);
                 return (
                   <button
                     key={tag}
                     type="button"
-                    className={`tag-pill accent-${group.accent}${plazaTags.includes(tag) ? " active" : ""}`}
-                    onClick={() => onChangePlaza(toggle(plazaTags, tag))}
-                    disabled={count === 0 && !plazaTags.includes(tag)}
+                    className={`tag-pill accent-${group.accent}${included ? " active filter-include" : ""}${excluded ? " filter-tag-exclude" : ""}`}
+                    onClick={() => {
+                      const next = cycleTagLists(plazaTags, plazaTagsExclude, tag);
+                      onChangePlaza(next.include, next.exclude);
+                    }}
+                    disabled={count === 0 && !included && !excluded}
                   >
                     {tag} · {count}
                   </button>
@@ -58,7 +68,7 @@ export function MapTagFilterModal({ open, plazaTags, tagCounts, onChangePlaza, o
         ))}
 
         <footer className="tag-modal-foot">
-          <button type="button" className="btn" onClick={() => onChangePlaza([])}>
+          <button type="button" className="btn" onClick={() => onChangePlaza([], [])}>
             Clear tags
           </button>
           <button type="button" className="btn btn-cta" onClick={onClose}>
