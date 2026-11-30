@@ -89,7 +89,7 @@ const RATINGS = [1, 2, 3, 4] as const;
 const PAGE_SIZE = 24;
 const RANK_CHOICES = rankChoices();
 
-type TodoItem = { name: string; points: number };
+type TodoItem = { name: string; points: number; jumpClass: JumpClass };
 
 type RankBoundary = {
   rank: number | null;
@@ -296,7 +296,9 @@ export function MapsGallery() {
   const [plazaTagsExclude, setPlazaTagsExclude] = useState<string[]>([]);
   const [tagModal, setTagModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  /** How many filtered maps are rendered; grows as the user scrolls. */
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const [solTiers, setSolTiers] = useState<TriMap>({});
   const [demTiers, setDemTiers] = useState<TriMap>({});
@@ -315,7 +317,7 @@ export function MapsGallery() {
   const [targetState, setTargetState] = useState<"idle" | "loading" | "ready" | "missing">("idle");
   const [todoList, setTodoList] = useState<TodoItem[]>([]);
   const [todoOpen, setTodoOpen] = useState(false);
-  type MapSort = "name" | "completions" | "gap" | "tier" | "rating" | "date";
+  type MapSort = "name" | "completions" | "gap" | "tier" | "rating" | "group" | "date";
   const [mapSort, setMapSort] = useState<MapSort>("name");
   const [mapSortDir, setMapSortDir] = useState<"asc" | "desc">("asc");
   const [player, setPlayer] = useState<PlayerHit | null>(null);
@@ -656,6 +658,13 @@ export function MapsGallery() {
     const dateOf = (m: MapRow) =>
       typeof m.dateAdded === "number" && m.dateAdded > 0 ? m.dateAdded : 0;
     const gapOf = (m: MapRow) => timeLeftFor(finishByMap[m.name]);
+    /** Placement rank: WR=1 … G5=15; unfinished → null (sort last). */
+    const groupOf = (m: MapRow) => {
+      const row = finishByMap[m.name];
+      if (!row) return null;
+      const p = Math.floor(Number(row.placement));
+      return p >= 1 && p <= 15 ? p : null;
+    };
 
     list.sort((a, b) => {
       let c = 0;
@@ -666,6 +675,13 @@ export function MapsGallery() {
       else if (mapSort === "gap") {
         const ga = gapOf(a);
         const gb = gapOf(b);
+        if (ga == null && gb == null) c = 0;
+        else if (ga == null) c = 1;
+        else if (gb == null) c = -1;
+        else c = (ga - gb) * dirMul;
+      } else if (mapSort === "group") {
+        const ga = groupOf(a);
+        const gb = groupOf(b);
         if (ga == null && gb == null) c = 0;
         else if (ga == null) c = 1;
         else if (gb == null) c = -1;
@@ -725,15 +741,14 @@ export function MapsGallery() {
     finishByMap,
   ]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageItems = useMemo(() => {
-    const start = safePage * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, safePage]);
+  const pageItems = useMemo(
+    () => filtered.slice(0, Math.min(visibleCount, filtered.length)),
+    [filtered, visibleCount],
+  );
+  const hasMore = visibleCount < filtered.length;
 
   useEffect(() => {
-    setPage(0);
+    setVisibleCount(PAGE_SIZE);
   }, [
     query,
     solTiers,
@@ -748,7 +763,23 @@ export function MapsGallery() {
     finishedFilter,
     mapSort,
     mapSortDir,
+    jumpClass,
   ]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((n) => Math.min(n + PAGE_SIZE, filtered.length));
+        }
+      },
+      { root: null, rootMargin: "400px 0px", threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, filtered.length, pageItems.length]);
 
   // Load Tempus points at the chosen Points target (title band or custom rank).
   useEffect(() => {
@@ -940,7 +971,10 @@ export function MapsGallery() {
     return out;
   }, [recommendOn, maps, jumpClass, records, finishByMap, improvements]);
 
-  const todoPoints = todoList.reduce((sum, item) => sum + item.points, 0);
+  const solTodos = todoList.filter((t) => t.jumpClass === "soldier");
+  const demTodos = todoList.filter((t) => t.jumpClass === "demoman");
+  const activeTodos = jumpClass === "demoman" ? demTodos : solTodos;
+  const todoPoints = activeTodos.reduce((sum, item) => sum + item.points, 0);
   const remainingGap =
     recommendResult?.gap != null ? Math.max(0, recommendResult.gap - todoPoints) : null;
   const activeTargetLabel = (() => {
@@ -954,20 +988,28 @@ export function MapsGallery() {
   })();
 
   function addTodo(name: string, points: number | null | undefined) {
-    if (todoList.some((t) => t.name === name)) return;
+    if (todoList.some((t) => t.name === name && t.jumpClass === jumpClass)) return;
     const pts = typeof points === "number" && points > 0 ? points : 0;
-    setTodoList((prev) => [...prev, { name, points: pts }]);
+    setTodoList((prev) => [...prev, { name, points: pts, jumpClass }]);
   }
 
-  function removeTodo(name: string) {
-    setTodoList((prev) => prev.filter((t) => t.name !== name));
+  function removeTodo(name: string, cls: JumpClass = jumpClass) {
+    setTodoList((prev) => prev.filter((t) => !(t.name === name && t.jumpClass === cls)));
+  }
+
+  function clearTodos(cls?: JumpClass) {
+    if (!cls) {
+      setTodoList([]);
+      return;
+    }
+    setTodoList((prev) => prev.filter((t) => t.jumpClass !== cls));
   }
 
   function pickRandom() {
     if (!filtered.length) return;
     const pick = filtered[Math.floor(Math.random() * filtered.length)];
     const idx = filtered.findIndex((m) => m.name === pick.name);
-    if (idx >= 0) setPage(Math.floor(idx / PAGE_SIZE));
+    if (idx >= 0) setVisibleCount((n) => Math.max(n, idx + 1));
     setSelected(pick.name);
   }
 
@@ -1164,34 +1206,74 @@ export function MapsGallery() {
                   : targetState === "missing"
                     ? " · points unavailable"
                     : ""}
-              {remainingGap != null && todoList.length > 0
-                ? ` · ${Math.round(remainingGap).toLocaleString()} pts left after to-do`
+              {remainingGap != null && activeTodos.length > 0
+                ? ` · ${Math.round(remainingGap).toLocaleString()} pts left after ${jumpClass === "demoman" ? "Demo" : "Sol"} to-do`
                 : ""}
             </p>
             {todoList.length > 0 && (
               <div className="points-todo-wrap">
-                <button
-                  type="button"
-                  className="btn points-todo-toggle"
-                  aria-expanded={todoOpen}
-                  onClick={() => setTodoOpen((open) => !open)}
-                >
-                  To-do ({todoList.length}){todoOpen ? " ▾" : " ▸"}
-                </button>
+                <div className="toolbar" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn points-todo-toggle"
+                    aria-expanded={todoOpen}
+                    onClick={() => setTodoOpen((open) => !open)}
+                  >
+                    To-do (Sol {solTodos.length} · Demo {demTodos.length})
+                    {todoOpen ? " ▾" : " ▸"}
+                  </button>
+                  <button type="button" className="btn" onClick={() => clearTodos()}>
+                    Remove all
+                  </button>
+                </div>
                 {todoOpen && (
-                  <ul className="points-todo-list">
-                    {todoList.map((item) => (
-                      <li key={item.name}>
-                        <span>
-                          {item.name}
-                          {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
-                        </span>
-                        <button type="button" className="btn" onClick={() => removeTodo(item.name)}>
-                          Remove
-                        </button>
-                      </li>
+                  <div className="points-todo-sections">
+                    {(
+                      [
+                        ["soldier", "Soldier", solTodos, SOLDIER_ICON],
+                        ["demoman", "Demoman", demTodos, DEMOMAN_ICON],
+                      ] as const
+                    ).map(([cls, label, items, icon]) => (
+                      <div key={cls} className="points-todo-section">
+                        <div className="points-todo-section-head">
+                          <span className="profile-class-line" style={{ margin: 0 }}>
+                            <img src={icon} alt="" width={16} height={16} />
+                            <strong>
+                              {label} ({items.length})
+                            </strong>
+                          </span>
+                          {items.length > 0 && (
+                            <button type="button" className="btn" onClick={() => clearTodos(cls)}>
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        {items.length === 0 ? (
+                          <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.82rem" }}>
+                            No {label.toLowerCase()} maps in to-do.
+                          </p>
+                        ) : (
+                          <ul className="points-todo-list">
+                            {items.map((item) => (
+                              <li key={`${cls}:${item.name}`}>
+                                <span>
+                                  {item.name}
+                                  {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => removeTodo(item.name, cls)}
+                                >
+                                  Remove
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 )}
               </div>
             )}
@@ -1382,6 +1464,8 @@ export function MapsGallery() {
               <option value="completions:asc">Completions low→high</option>
               <option value="gap:asc">Time gap low→high</option>
               <option value="gap:desc">Time gap high→low</option>
+              <option value="group:desc">Group G5→WR</option>
+              <option value="group:asc">Group WR→G5</option>
               <option value="tier:asc">Tier low→high</option>
               <option value="tier:desc">Tier high→low</option>
               <option value="rating:asc">Rating low→high</option>
@@ -1492,7 +1576,7 @@ export function MapsGallery() {
                   {recommendOn && (
                     <span className="map-card-finish-row">
                       <span className="map-card-todo-row">
-                        {todoList.some((t) => t.name === m.name) ? (
+                        {todoList.some((t) => t.name === m.name && t.jumpClass === jumpClass) ? (
                           <button
                             type="button"
                             className="btn"
@@ -1525,28 +1609,15 @@ export function MapsGallery() {
         })}
       </div>
 
-      {filtered.length > 0 && (
-        <div className="maps-pager toolbar" style={{ marginTop: "1rem", justifyContent: "center" }}>
-          <button
-            type="button"
-            className="btn"
-            disabled={safePage <= 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-          >
-            Prev
-          </button>
-          <span className="muted">
-            Page {safePage + 1} / {pageCount}
-          </span>
-          <button
-            type="button"
-            className="btn"
-            disabled={safePage >= pageCount - 1}
-            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-          >
-            Next
-          </button>
+      {hasMore && (
+        <div ref={loadMoreRef} className="maps-load-more muted" aria-hidden={false}>
+          Loading more maps…
         </div>
+      )}
+      {!hasMore && filtered.length > 0 && (
+        <p className="muted" style={{ textAlign: "center", marginTop: "0.85rem" }}>
+          Showing all {filtered.length} maps
+        </p>
       )}
 
       {!busy && !filtered.length && (
