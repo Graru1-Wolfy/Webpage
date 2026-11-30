@@ -1,19 +1,18 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
-/** Map legacy hash routes (#cfg, #network, …) to path routes. */
 const HASH_MAP: Record<string, string> = {
   home: "/",
-  network: "/learn#communities",
-  learn: "/learn",
-  mechanics: "/learn#mechanics",
-  resources: "/learn#resources",
-  tools: "/tools",
-  cfg: "/cfg",
-  editor: "/cfg",
   maps: "/maps",
-  ranks: "/servers?tab=ranks",
   servers: "/servers",
+  ranks: "/servers?tab=ranks",
+  network: "/servers?net=academy",
+  learn: "/",
+  mechanics: "/",
+  resources: "/",
+  tools: "/",
+  cfg: "/",
+  editor: "/",
 };
 
 export function HashRedirect() {

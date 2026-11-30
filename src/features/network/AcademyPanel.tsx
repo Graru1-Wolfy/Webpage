@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { publicUrl } from "../../lib/publicUrl";
 
 type AcademyServer = {
@@ -73,9 +72,6 @@ export function AcademyPanel() {
               </a>
             </>
           )}
-          <Link className="btn" to="/learn">
-            Learn paths
-          </Link>
         </div>
       </div>
 

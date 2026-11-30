@@ -4,25 +4,12 @@ import { VERSION } from "../lib/util.js";
 const NAV = [
   { to: "/maps", label: "Maps" },
   { to: "/servers", label: "Servers" },
-  { to: "/learn", label: "Learn" },
-  { to: "/tools", label: "Tools" },
 ] as const;
 
 function navActive(to: string, pathname: string) {
   if (to === "/servers") return pathname === "/servers" || pathname.startsWith("/servers/");
   if (to === "/maps") return pathname === "/maps" || pathname.startsWith("/maps/");
-  if (to === "/learn") {
-    return (
-      pathname === "/learn" ||
-      pathname === "/mechanics" ||
-      pathname === "/resources" ||
-      pathname === "/network"
-    );
-  }
-  if (to === "/tools") {
-    return pathname === "/tools" || pathname.startsWith("/tools/") || pathname === "/cfg";
-  }
-  return pathname === to || pathname.startsWith(`${to}/`);
+  return pathname === to;
 }
 
 export function Layout() {

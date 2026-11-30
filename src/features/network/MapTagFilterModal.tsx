@@ -1,12 +1,9 @@
 import { PLAZA_TAG_GROUPS } from "../../lib/plazaMaps";
-import { JumpHubTags } from "../../lib/map-tags.js";
 
 type Props = {
   open: boolean;
   plazaTags: string[];
-  localTags: string[];
   onChangePlaza: (tags: string[]) => void;
-  onChangeLocal: (tags: string[]) => void;
   onClose: () => void;
 };
 
@@ -14,17 +11,8 @@ function toggle(list: string[], tag: string) {
   return list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag];
 }
 
-export function MapTagFilterModal({
-  open,
-  plazaTags,
-  localTags,
-  onChangePlaza,
-  onChangeLocal,
-  onClose,
-}: Props) {
+export function MapTagFilterModal({ open, plazaTags, onChangePlaza, onClose }: Props) {
   if (!open) return null;
-
-  const localSuggested: string[] = JumpHubTags.SUGGESTED || [];
 
   return (
     <div className="tag-modal-root" role="presentation" onClick={onClose}>
@@ -36,14 +24,14 @@ export function MapTagFilterModal({
         onClick={(e) => e.stopPropagation()}
       >
         <header className="tag-modal-head">
-          <h2 id="tag-modal-title">Filter by Tags</h2>
+          <h2 id="tag-modal-title">Filter by Plaza tags</h2>
           <button type="button" className="btn" onClick={onClose} aria-label="Close">
             ×
           </button>
         </header>
         <p className="tag-modal-note">
-          Filter by Plaza gameplay tags and local Jump HUB tags. Not every map has Plaza tags yet —
-          local tags are stored in this browser.
+          Gameplay tags from Tempus Plaza (when the Plaza relay is allowed). Not every map is tagged
+          yet.
         </p>
 
         {PLAZA_TAG_GROUPS.map((group) => (
@@ -64,31 +52,8 @@ export function MapTagFilterModal({
           </section>
         ))}
 
-        <section className="tag-modal-section">
-          <h3 className="tag-modal-section-title">Local Jump HUB</h3>
-          <div className="tag-modal-chips">
-            {localSuggested.map((tag: string) => (
-              <button
-                key={tag}
-                type="button"
-                className={`tag-pill${localTags.includes(tag) ? " active" : ""}`}
-                onClick={() => onChangeLocal(toggle(localTags, tag))}
-              >
-                {tag}
-              </button>
-            ))}
-          </div>
-        </section>
-
         <footer className="tag-modal-foot">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              onChangePlaza([]);
-              onChangeLocal([]);
-            }}
-          >
+          <button type="button" className="btn" onClick={() => onChangePlaza([])}>
             Clear tags
           </button>
           <button type="button" className="btn btn-cta" onClick={onClose}>

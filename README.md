@@ -1,8 +1,8 @@
 # Jump HUB
 
-Unofficial TF2 rocket & sticky jump hub — Tempus, Jump Academy Network, Jump Fortress, bounce tools, CFG editor, learn tracks, and map recommendations.
+Unofficial TF2 jump hub — maps catalog, recommendations, and live servers (Tempus, Jump Academy, Jump Fortress).
 
-Published from this repo as GitHub Pages: **https://graru1-wolfy.github.io/Webpage/**
+Published: **https://graru1-wolfy.github.io/Webpage/**
 
 ## Run locally
 
@@ -13,44 +13,25 @@ npm run dev
 
 Open http://127.0.0.1:8080/
 
-| Script | Purpose |
-|--------|---------|
-| `npm run dev` | Vite dev server (:8080) |
-| `npm run build` | Production `dist/` (set `GITHUB_PAGES=true` for `/Webpage/` base) |
-| `npm run preview` | Preview build |
-| `npm test` | Vitest (Plaza points + bounce scoring) |
+## Routes (live product)
 
-## Routes
-
-Primary nav: `/maps` · `/servers` · `/learn` · `/tools`
-
-Also:
-
-- `/` minimal landing (CTAs + profile)
-- `/servers?tab=ranks`
-- `/learn#paths` · `/learn#mechanics` · `/learn#resources` · `/learn#communities`
-- `/tools/bounce` · `/tools/recommend` · `/tools/huds` · `/tools/community`
-- `/cfg` (from Tools)
+- `/` — landing + Tempus profile
+- `/maps` — catalog + recommend
+- `/servers` — Tempus servers/ranks · `?net=academy` · `?net=jumpfortress`
 - `/privacy`
 
-Legacy `/mechanics`, `/resources`, `/network` redirect into Learn anchors. Old `maps.html` etc. redirect into SPA routes.
+Learn, Tools, Bounce, CFG, HUDs are **parked** (see [docs/TODO-parked.md](docs/TODO-parked.md)); old URLs redirect away.
 
-## Deploy (GitHub Pages)
+## Deploy
 
-Workflow: `.github/workflows/deploy-pages.yml` builds the Vite SPA and deploys `dist/`.
-
-1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**
-2. Push to `main` (or run the workflow manually)
-3. Site URL: `https://graru1-wolfy.github.io/Webpage/`
+GitHub Actions → Pages (`.github/workflows/deploy-pages.yml`). Source must be **GitHub Actions**, not branch root.
 
 ## Data
 
-Static JSON under `public/data/` (bounce setups, HUDs, encyclopedia, `academy-servers.json`, `jumpfortress-events.json`). Tempus is live; Plaza catalog/records go through the Cloudflare relay in `relay/`.
-
-## Design
-
-See `.cursor/rules/jump-hub-*.mdc` and `docs/CONTEXT.md`. Tokens in `src/styles/tokens.css`.
+- Tempus API for catalog, servers, ranks, recommend
+- Optional Plaza relay (`relay/`) for tags — may be blocked by NoScript unless `confusion-quartz.workers.dev` is allowed
+- Static JSON under `public/data/` for Academy / Jump Fortress listings
 
 ## Affiliation
 
-Not affiliated with Valve, Tempus, Jump Academy, or Jump Fortress. See `PRIVACY.md` and `THIRD_PARTY.md`.
+Not affiliated with Valve, Tempus, Jump Academy, or Jump Fortress.

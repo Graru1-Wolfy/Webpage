@@ -21,7 +21,7 @@ function allowedOrigin(origin) {
 function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Accept",
     "Access-Control-Max-Age": "600",
     "Vary": "Origin"
@@ -245,16 +245,17 @@ export async function handleRequest(request, fetchImpl) {
     if (!allowed) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: corsHeaders(origin) });
   }
-  if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405, origin);
   var path = new URL(request.url).pathname;
   if (path !== "/player-records" && path !== "/group-times" && path !== "/maps") {
     return reply({ error: "Not found." }, 404, origin);
   }
   if (!allowed) return reply({ error: "Origin not allowed." }, 403, "");
 
-  if (path === "/maps") {
+  // GET /maps avoids CORS preflight for the public catalog.
+  if (path === "/maps" && (request.method === "GET" || request.method === "POST")) {
     return publicMapCatalog(fetchImpl, origin);
   }
+  if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405, origin);
 
   var raw;
   try {

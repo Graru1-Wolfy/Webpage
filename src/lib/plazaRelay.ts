@@ -18,25 +18,35 @@ function relayBase(): string {
   return PLAZA_RELAY;
 }
 
-export async function postRelay<T>(path: string, body?: unknown, timeoutMs = 25000): Promise<T> {
+async function relayFetch(path: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const res = await fetch(`${relayBase().replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`, {
+    return await fetch(`${relayBase().replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`, {
+      ...init,
+      cache: "no-store",
+      signal: controller?.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function postRelay<T>(path: string, body?: unknown, timeoutMs = 45000): Promise<T> {
+  const res = await relayFetch(
+    path,
+    {
       method: "POST",
       headers: {
         "Content-Type": "text/plain;charset=UTF-8",
         Accept: "application/json",
       },
       body: body === undefined ? "{}" : JSON.stringify(body),
-      cache: "no-store",
-      signal: controller?.signal,
-    });
-    if (!res.ok) throw new Error(`relay ${res.status}`);
-    return (await res.json()) as T;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+    },
+    timeoutMs,
+  );
+  if (!res.ok) throw new Error(`relay ${res.status}`);
+  return (await res.json()) as T;
 }
 
 export type RelayMap = {
@@ -50,7 +60,21 @@ export type RelayMap = {
 };
 
 export async function fetchRelayMaps(): Promise<RelayMap[]> {
-  const data = await postRelay<{ maps?: RelayMap[] }>("/maps", {});
+  // Prefer GET (no preflight). Fall back to POST for older worker deploys.
+  try {
+    const res = await relayFetch(
+      "/maps",
+      { method: "GET", headers: { Accept: "application/json" } },
+      60000,
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { maps?: RelayMap[] };
+      if (Array.isArray(data.maps)) return data.maps;
+    }
+  } catch {
+    /* try POST */
+  }
+  const data = await postRelay<{ maps?: RelayMap[] }>("/maps", {}, 60000);
   return Array.isArray(data.maps) ? data.maps : [];
 }
 

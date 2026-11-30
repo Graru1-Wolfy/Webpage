@@ -6,18 +6,13 @@ export function HomePage() {
     <div className="surface-airy">
       <section className="hero">
         <h1 className="hero-brand">Jump HUB</h1>
-        <p className="hero-lead">
-          TF2 rocket & sticky jump maps, live Tempus servers, learning paths, and practice tools.
-        </p>
+        <p className="hero-lead">TF2 jump maps and live servers — Tempus, Academy, and Jump Fortress.</p>
         <div className="home-cta-row">
           <Link to="/maps" className="btn btn-cta">
             Browse maps
           </Link>
           <Link to="/servers" className="btn">
             Live servers
-          </Link>
-          <Link to="/learn" className="btn">
-            Learn
           </Link>
         </div>
       </section>

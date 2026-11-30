@@ -35,7 +35,9 @@ Jump HUB does not set its own analytics cookies. Embedded YouTube and other thir
 
 ## Plaza relay
 
-Plaza’s API blocks most browser Origins. Jump HUB uses a small Cloudflare Worker (`tf2-hub-plaza-relay`) that allows `https://graru1-wolfy.github.io` and local `http://localhost` / `127.0.0.1`. The worker does not store player lookups (no KV/D1/cache bindings). Source: `relay/` in this repository.
+Plaza’s API blocks most browser Origins. Jump HUB uses a small Cloudflare Worker (`tf2-hub-plaza-relay` on `confusion-quartz.workers.dev`) that allows `https://graru1-wolfy.github.io` and local `http://localhost` / `127.0.0.1`. The worker does not store player lookups (no KV/D1/cache bindings). Source: `relay/` in this repository.
+
+The **map catalog itself loads from Tempus** without the relay. The relay only enriches Plaza gameplay tags. Browser extensions such as **NoScript** often block `*.workers.dev`; allow `confusion-quartz.workers.dev` if you want those tags.
 
 ## Your controls
 

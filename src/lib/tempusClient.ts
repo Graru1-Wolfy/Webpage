@@ -171,10 +171,11 @@ export async function getServers(): Promise<TempusServer[]> {
 }
 
 export async function getRanks(board: 3 | 4 | "overall", start = 0) {
+  // Tempus public API uses query `start`, not path segments like class_rank/…/limit/…
   const path =
     board === "overall"
-      ? `ranks/overall_rank/start/${start}/limit/50`
-      : `ranks/class_rank/${board}/start/${start}/limit/50`;
+      ? `ranks/overall?start=${Math.max(0, start)}`
+      : `ranks/class/${board}?start=${Math.max(0, start)}`;
   return api(path);
 }
 

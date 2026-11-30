@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { getPlayerStats } from "../../lib/tempusClient";
+import { getDetailedMaps, getPlayerStats } from "../../lib/tempusClient";
 import { fetchRelayMaps } from "../../lib/plazaRelay";
 import { plazaMapUrl, resolveMapBackground } from "../../lib/plazaMaps";
-import { JumpHubTags } from "../../lib/map-tags.js";
 import { MapTagFilterModal } from "./MapTagFilterModal";
 import { loadStoredId } from "../../lib/profileStore";
 import { suggestedMinTierFromRank, titleFromRank } from "../../lib/rankTitles";
@@ -21,39 +20,105 @@ type MapRow = {
 
 type SortKey = "name" | "sol-tier" | "dem-tier" | "newest" | "popular";
 
-async function fetchPlazaMaps(): Promise<MapRow[]> {
-  const data = await fetchRelayMaps();
-  return data.map((m) => ({
-    name: m.name,
-    id: m.id ?? null,
-    solTier: m.soldier_tier ?? null,
-    demTier: m.demoman_tier ?? null,
-    solRating: m.soldier_rating ?? null,
-    demRating: m.demoman_rating ?? null,
-    authors: "Unknown",
-    tags: (m.tags || []).map((t) => t.name).filter(Boolean),
-    completions: 0,
-  }));
+function pickTier(tierInfo: Record<string, unknown> | undefined, classId: number) {
+  const info = (tierInfo?.[String(classId)] || tierInfo) as
+    | { tier?: number; rating?: number }
+    | undefined;
+  return { tier: info?.tier ?? null, rating: info?.rating ?? null };
+}
+
+/**
+ * Prefer Tempus detailedList (allowed from github.io). Enrich tags via Plaza relay when
+ * the browser is allowed to reach *.workers.dev (NoScript often blocks it).
+ */
+async function loadMapsCatalog(): Promise<{ maps: MapRow[]; note: string | null }> {
+  const detailed = (await getDetailedMaps()) as Array<{
+    name: string;
+    id?: number;
+    authors?: Array<{ name?: string }> | string;
+    tier_info?: Record<string, unknown>;
+  }>;
+
+  const byName = new Map<string, MapRow>();
+  for (const m of detailed) {
+    if (!m?.name) continue;
+    const sol = pickTier(m.tier_info, 3);
+    const dem = pickTier(m.tier_info, 4);
+    const authors = Array.isArray(m.authors)
+      ? m.authors.map((a) => a.name).filter(Boolean).join(", ")
+      : typeof m.authors === "string"
+        ? m.authors
+        : "Unknown";
+    byName.set(m.name, {
+      name: m.name,
+      id: m.id ?? null,
+      solTier: sol.tier,
+      demTier: dem.tier,
+      solRating: sol.rating,
+      demRating: dem.rating,
+      authors: authors || "Unknown",
+      tags: [],
+      completions: 0,
+    });
+  }
+
+  let note: string | null = null;
+  try {
+    const plaza = await fetchRelayMaps();
+    for (const m of plaza) {
+      const row = byName.get(m.name);
+      const tags = (m.tags || []).map((t) => t.name).filter(Boolean);
+      if (row) {
+        row.tags = tags;
+        if (m.id != null) row.id = m.id;
+        if (m.soldier_tier != null) row.solTier = m.soldier_tier;
+        if (m.demoman_tier != null) row.demTier = m.demoman_tier;
+        if (m.soldier_rating != null) row.solRating = m.soldier_rating;
+        if (m.demoman_rating != null) row.demRating = m.demoman_rating;
+      } else {
+        byName.set(m.name, {
+          name: m.name,
+          id: m.id ?? null,
+          solTier: m.soldier_tier ?? null,
+          demTier: m.demoman_tier ?? null,
+          solRating: m.soldier_rating ?? null,
+          demRating: m.demoman_rating ?? null,
+          authors: "Unknown",
+          tags,
+          completions: 0,
+        });
+      }
+    }
+  } catch {
+    note =
+      "Plaza tag relay blocked (extensions like NoScript often block *.workers.dev). Showing Tempus catalog; allow confusion-quartz.workers.dev for Plaza tags.";
+  }
+
+  return { maps: [...byName.values()], note };
 }
 
 export function MapsGallery() {
   const [maps, setMaps] = useState<MapRow[]>([]);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortKey>("popular");
+  const [sort, setSort] = useState<SortKey>("name");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [relayNote, setRelayNote] = useState<string | null>(null);
   const [bg, setBg] = useState<Record<string, string>>({});
   const [plazaTags, setPlazaTags] = useState<string[]>([]);
-  const [localTags, setLocalTags] = useState<string[]>([]);
   const [tagModal, setTagModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
 
   useEffect(() => {
     setBusy(true);
-    fetchPlazaMaps()
-      .then(setMaps)
-      .catch(() => setError("Could not load Plaza maps via the Jump HUB relay."))
+    setError(null);
+    loadMapsCatalog()
+      .then(({ maps: list, note }) => {
+        setMaps(list);
+        setRelayNote(note);
+      })
+      .catch(() => setError("Could not load Tempus map catalog."))
       .finally(() => setBusy(false));
   }, []);
 
@@ -68,11 +133,9 @@ export function MapsGallery() {
         };
         const solRank = s.class_rank_info?.["3"]?.rank;
         const demRank = s.class_rank_info?.["4"]?.rank;
-        const solTitle = titleFromRank(solRank);
-        const demTitle = titleFromRank(demRank);
         const name = s.player_info?.name || "Player";
         setSuggestNote(
-          `${name} · Sol ${solTitle.title} (suggested T${suggestedMinTierFromRank(solRank)}+) · Demo ${demTitle.title} (suggested T${suggestedMinTierFromRank(demRank)}+)`,
+          `${name} · Sol ${titleFromRank(solRank).title} (suggested T${suggestedMinTierFromRank(solRank)}+) · Demo ${titleFromRank(demRank).title} (suggested T${suggestedMinTierFromRank(demRank)}+)`,
         );
       })
       .catch(() => {});
@@ -84,7 +147,6 @@ export function MapsGallery() {
       if (q && !m.name.toLowerCase().includes(q) && !(m.authors || "").toLowerCase().includes(q)) {
         return false;
       }
-      if (localTags.length && !JumpHubTags.mapHasTags(m.name, localTags)) return false;
       if (plazaTags.length) {
         const have = new Set(m.tags.map((t) => t.toLowerCase()));
         if (!plazaTags.every((t) => have.has(t.toLowerCase()))) return false;
@@ -100,7 +162,7 @@ export function MapsGallery() {
       return a.name.localeCompare(b.name);
     });
     return list;
-  }, [maps, query, sort, localTags, plazaTags]);
+  }, [maps, query, sort, plazaTags]);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,7 +181,6 @@ export function MapsGallery() {
     };
   }, [filtered, bg]);
 
-  const activeTagCount = plazaTags.length + localTags.length;
   const selectedRow = maps.find((m) => m.name === selected) || null;
 
   return (
@@ -138,20 +199,20 @@ export function MapsGallery() {
           aria-label="Search maps"
         />
         <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-          <option value="popular">Sort: Popular</option>
           <option value="name">Sort: Name</option>
           <option value="sol-tier">Sort: Soldier tier</option>
           <option value="dem-tier">Sort: Demo tier</option>
           <option value="newest">Sort: Newest</option>
         </select>
         <button type="button" className="btn" onClick={() => setTagModal(true)}>
-          Filter tags{activeTagCount ? ` (${activeTagCount})` : ""}
+          Filter tags{plazaTags.length ? ` (${plazaTags.length})` : ""}
         </button>
         <span className="muted">{filtered.length} maps</span>
       </div>
 
       {error && <p className="error-box">{error}</p>}
-      {busy && <p className="muted">Loading Plaza maps…</p>}
+      {relayNote && !error && <p className="muted">{relayNote}</p>}
+      {busy && <p className="muted">Loading maps…</p>}
 
       <div className="maps-card-grid">
         {filtered.slice(0, 90).map((m) => {
@@ -204,16 +265,6 @@ export function MapsGallery() {
             >
               Plaza
             </a>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                JumpHubTags.addTag(selectedRow.name, "favorite");
-                setLocalTags((t) => [...t]);
-              }}
-            >
-              ★ Favorite
-            </button>
           </div>
         </div>
       )}
@@ -221,9 +272,7 @@ export function MapsGallery() {
       <MapTagFilterModal
         open={tagModal}
         plazaTags={plazaTags}
-        localTags={localTags}
         onChangePlaza={setPlazaTags}
-        onChangeLocal={setLocalTags}
         onClose={() => setTagModal(false)}
       />
     </div>
