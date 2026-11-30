@@ -9,7 +9,7 @@ import {
   steamConnect,
   type TempusServer,
 } from "../../lib/tempusClient";
-import { a2sByAddress, loadA2sSnapshot, type A2sSnapshot } from "../../lib/a2sSnapshot";
+import { a2sByAddress, loadTempusServerSnapshot, type A2sSnapshot } from "../../lib/a2sSnapshot";
 import { formatPoints, formatRank, getCachedStats, loadStoredId, subscribeProfile } from "../../lib/profileStore";
 import { cmpNum, cmpStr, sortIndicator, toggleSort, type SortDir } from "../../lib/tableSort";
 import { MapsGallery } from "./MapsGallery";
@@ -88,7 +88,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const [list, snap] = await Promise.all([getServers(), loadA2sSnapshot("data/tempus-a2s.json")]);
+      const [list, snap] = await Promise.all([getServers(), loadTempusServerSnapshot()]);
       setServers(list);
       setA2sSnap(snap);
     } catch {
@@ -232,7 +232,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
             </button>
             <span className="muted">
               {filteredServers.length} servers · {livePlayerCount(filteredServers)} players
-              {a2sSnap?.retrieved ? ` · A2S ${a2sSnap.retrieved}` : ""}
+              {a2sSnap?.retrieved ? ` · roster ${a2sSnap.retrieved}` : ""}
             </span>
           </div>
           <div className="panel" style={{ overflowX: "auto" }}>

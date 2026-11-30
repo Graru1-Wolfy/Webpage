@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Refresh the Tempus fallback and Jump Academy / Tempus A2S snapshots.
+"""Refresh Tempus fallback JSON and Jump Academy Steam A2S snapshots.
 
-Tempus publishes a CORS-enabled API, so the page reads statusList live and uses
-data/tempus-fallback.json when that request fails. Steam A2S_INFO + A2S_PLAYER
-snapshots (same queries as the in-game server browser) enrich Academy and Tempus
-with map, counts, password, and player names for expandable server rows.
-The browser cannot send those UDP queries itself.
+Tempus server rosters for the live site are refreshed every ~10 minutes by the
+Cloudflare Worker (HTTP statusList → KV). This script still writes a Tempus
+HTTP snapshot under public/data/tempus-a2s.json as a Pages fallback, and runs
+Steam A2S_INFO + A2S_PLAYER only for Jump Academy (Workers cannot send UDP).
 """
 
 import json
@@ -289,7 +288,8 @@ def apply_a2s(servers, require_min=5):
     return answered
 
 
-def tempus_a2s_rows(servers):
+def tempus_http_rows(servers):
+    """Build a roster snapshot from Tempus statusList (no Steam UDP)."""
     rows = []
     seen = set()
     for item in servers:
@@ -306,8 +306,37 @@ def tempus_a2s_rows(servers):
         if not address or address in seen:
             continue
         seen.add(address)
-        name = info.get("name") if isinstance(info.get("name"), str) else address
-        rows.append(blank_a2s_row(address, name=name))
+        country = info.get("country") if isinstance(info.get("country"), str) else ""
+        fallback_name = info.get("name") if isinstance(info.get("name"), str) else address
+        game = item.get("game_info") if isinstance(item.get("game_info"), dict) else None
+        if not game:
+            rows.append(blank_a2s_row(address, name=fallback_name, country=country))
+            continue
+        player_list = []
+        users = game.get("users") if isinstance(game.get("users"), list) else []
+        for user in users:
+            if not isinstance(user, dict):
+                continue
+            name = re.sub(r"\s+", " ", str(user.get("name") or "")).strip()
+            if name:
+                player_list.append({"name": name[:64]})
+        players = game.get("playerCount")
+        if not isinstance(players, int):
+            players = len(player_list)
+        max_players = game.get("maxPlayers") if isinstance(game.get("maxPlayers"), int) else None
+        hostname = game.get("hostname") if isinstance(game.get("hostname"), str) else ""
+        rows.append({
+            "name": hostname.strip() or fallback_name,
+            "address": address,
+            "map": game.get("currentMap") if isinstance(game.get("currentMap"), str) else "",
+            "players": players,
+            "maxPlayers": max_players,
+            "online": True,
+            "password": None,
+            "playerList": player_list,
+            "country": country,
+            "location": "",
+        })
     return rows
 
 
@@ -359,48 +388,47 @@ def main():
     write_json(DATA / "jump-academy.json", academy_payload)
     write_json(PUBLIC_DATA / "jump-academy.json", academy_payload)
 
-    tempus_rows = tempus_a2s_rows(servers)
-    tempus_answered = apply_a2s(tempus_rows, require_min=5)
+    tempus_rows = tempus_http_rows(servers)
+    if len(tempus_rows) < 5:
+        raise RuntimeError("Tempus HTTP snapshot too short (%s)" % len(tempus_rows))
     tempus_payload = {
         "source": TEMPUS + "/servers/statusList",
-        "query": "A2S_INFO+A2S_PLAYER",
+        "query": "tempus-statusList",
         "retrieved": retrieved,
-        "note": "Addresses from Tempus statusList. Map, counts, password, and playerList from Steam A2S_INFO / A2S_PLAYER (same protocol as the in-game browser).",
+        "note": "Pages fallback from Tempus statusList (HTTP). Prefer the Cloudflare Worker /servers/tempus snapshot when available.",
         "servers": tempus_rows,
     }
     write_json(DATA / "tempus-a2s.json", tempus_payload)
     write_json(PUBLIC_DATA / "tempus-a2s.json", tempus_payload)
 
-    passwords = [
+    # Password flags need Steam A2S; leave the last good file if Academy A2S did not cover Tempus.
+    academy_passwords = [
         {"address": row["address"], "password": bool(row["password"])}
-        for row in tempus_rows
+        for row in academy
         if row.get("online") and isinstance(row.get("password"), bool)
     ]
-    if len(passwords) >= 5:
+    if len(academy_passwords) >= 5:
         write_json(DATA / "server-passwords.json", {
             "source": "A2S_INFO",
             "retrieved": retrieved,
-            "note": "password true means the Steam query reported a private server. Addresses that did not answer are omitted.",
-            "servers": passwords,
+            "note": "password true means the Steam query reported a private Jump Academy server. Tempus passwords are not collected here.",
+            "servers": academy_passwords,
         })
-    else:
-        print("Left server-passwords.json unchanged; %s Tempus servers answered." % len(passwords), file=sys.stderr)
 
     online = sum(1 for server in academy if server["online"])
     locked = sum(1 for server in academy if server.get("password") is True)
     rostered = sum(1 for server in tempus_rows if server.get("playerList"))
     print(
-        "Wrote %s maps, %s Tempus API servers, Academy A2S %s/%s, Tempus A2S %s/%s (%s with rosters, %s academy online, %s password)"
+        "Wrote %s maps, %s Tempus API servers, Academy A2S %s/%s online=%s password=%s, Tempus HTTP snapshot %s (%s with rosters)"
         % (
             len(maps),
             len(servers),
             academy_answered,
             len(academy),
-            tempus_answered,
-            len(tempus_rows),
-            rostered,
             online,
             locked,
+            len(tempus_rows),
+            rostered,
         )
     )
 

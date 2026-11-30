@@ -41,13 +41,13 @@ export function ServerRosterExpand({ mapLabel, a2s, retrieved, colSpan }: Props)
             </table>
           ) : (
             <p className="muted" style={{ margin: "0.65rem 0 0", fontSize: "0.88rem" }}>
-              No roster in the latest Steam A2S snapshot
-              {a2s?.online === false ? " (server did not answer)." : "."}
+              No roster in the latest server snapshot
+              {a2s?.online === false ? " (server offline or unreachable)." : "."}
             </p>
           )}
           {retrieved && (
             <p className="muted" style={{ margin: "0.55rem 0 0", fontSize: "0.78rem" }}>
-              A2S roster {retrieved}
+              Roster snapshot {retrieved}
             </p>
           )}
         </div>

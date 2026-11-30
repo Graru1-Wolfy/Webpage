@@ -26,9 +26,10 @@ GitHub Actions → Pages (`.github/workflows/deploy-pages.yml`). Source must be 
 
 ## Data
 
-- Tempus API for catalog, servers, ranks, player stats
-- Plaza relay (`relay/`) for map tags, finishes, and climb cutoffs
-- Jump Academy / Tempus rosters: hourly Steam **A2S** snapshots (`public/data/jump-academy.json`, `public/data/tempus-a2s.json` via `.github/workflows/refresh-jump-data.yml`)
+- Tempus API for catalog, servers, ranks, player stats (browser → `tempus2.xyz`)
+- Plaza relay (`relay/`) for map tags, finishes, climb cutoffs, and **Tempus server rosters** (`GET /servers/tempus`, Worker cron ~every 10 minutes from Tempus `statusList` into KV)
+- Jump Academy rosters: Steam **A2S** snapshots in `public/data/jump-academy.json` (GitHub Actions — Workers cannot send UDP)
+- Pages fallback for Tempus rosters: `public/data/tempus-a2s.json` (HTTP statusList copy from the same refresh workflow)
 - Jump Fortress: curated events in `public/data/jumpfortress-events.json`
 
 ## Affiliation

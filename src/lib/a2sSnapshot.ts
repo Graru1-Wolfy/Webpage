@@ -1,4 +1,5 @@
 import { publicUrl } from "./publicUrl";
+import { fetchRelayTempusServers } from "./plazaRelay";
 
 export type A2sPlayer = {
   name: string;
@@ -23,19 +24,41 @@ export type A2sSnapshot = {
   retrieved?: string;
   note?: string;
   query?: string;
+  source?: string;
   servers: A2sServerRow[];
 };
 
+function validSnapshot(data: unknown): A2sSnapshot | null {
+  if (!data || typeof data !== "object") return null;
+  const snap = data as A2sSnapshot;
+  if (!Array.isArray(snap.servers) || snap.servers.length < 3) return null;
+  return snap;
+}
+
+/** Static Pages JSON (Academy A2S, or Tempus fallback). */
 export async function loadA2sSnapshot(path: string): Promise<A2sSnapshot | null> {
   try {
     const res = await fetch(publicUrl(path), { cache: "no-store" });
     if (!res.ok) return null;
-    const data = (await res.json()) as A2sSnapshot;
-    if (!data || !Array.isArray(data.servers) || data.servers.length < 3) return null;
-    return data;
+    return validSnapshot(await res.json());
   } catch {
     return null;
   }
+}
+
+/**
+ * Tempus rosters: prefer Worker cron snapshot (Tempus HTTP statusList),
+ * then fall back to the last Pages JSON from GitHub Actions.
+ */
+export async function loadTempusServerSnapshot(): Promise<A2sSnapshot | null> {
+  try {
+    const relay = await fetchRelayTempusServers();
+    const ok = validSnapshot(relay);
+    if (ok) return ok;
+  } catch {
+    /* Pages fallback */
+  }
+  return loadA2sSnapshot("data/tempus-a2s.json");
 }
 
 export function a2sByAddress(snapshot: A2sSnapshot | null): Map<string, A2sServerRow> {

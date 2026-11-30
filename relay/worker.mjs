@@ -1,8 +1,11 @@
 // Forwards one player's finished Tempus Plaza runs and the public map tags.
 // The player id stays in the request body so the URL path is not a lookup list.
-// Nothing is written to KV, D1, or the Cache API.
+// Tempus server snapshots (HTTP statusList → roster) are stored in KV on a cron.
+// Steam A2S is UDP and cannot run in Workers; Academy still uses Pages A2S JSON.
 
 var PLAZA = "https://api.tempusplaza.com/";
+var TEMPUS = "https://tempus2.xyz/api/v0";
+var TEMPUS_SNAPSHOT_KEY = "tempus-servers";
 
 var ALLOWED_ORIGINS = {
   "https://graru1-wolfy.github.io": true
@@ -263,7 +266,132 @@ async function publicMapCatalog(fetchImpl, origin) {
   return reply({ maps: publicMaps(data) }, 200, origin);
 }
 
-export async function handleRequest(request, fetchImpl) {
+function normalizeAddress(host, port) {
+  if (typeof host !== "string" || !host || typeof port !== "number" || !isFinite(port)) return "";
+  var cleaned = host.trim();
+  if (!/^[A-Za-z0-9.-]+$/.test(cleaned)) return "";
+  var p = Math.floor(port);
+  if (p < 1 || p > 65535) return "";
+  return cleaned + ":" + p;
+}
+
+function tempusPlayerList(users) {
+  if (!Array.isArray(users)) return [];
+  var list = [];
+  for (var i = 0; i < users.length; i++) {
+    var user = users[i];
+    var name = user && typeof user.name === "string" ? user.name.replace(/\s+/g, " ").trim() : "";
+    if (!name) continue;
+    list.push({ name: name.slice(0, 64) });
+  }
+  return list;
+}
+
+function tempusServerRows(servers) {
+  if (!Array.isArray(servers)) return null;
+  var rows = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < servers.length; i++) {
+    var item = servers[i];
+    var info = item && item.server_info;
+    if (!info || typeof info !== "object" || info.hidden) continue;
+    var address = normalizeAddress(info.ipAddr || info.addr, info.port);
+    if (!address || seen[address]) continue;
+    seen[address] = true;
+    var game = item.game_info;
+    var country = typeof info.country === "string" ? info.country : "";
+    var fallbackName = typeof info.name === "string" ? info.name : address;
+    if (!game || typeof game !== "object") {
+      rows.push({
+        name: fallbackName,
+        address: address,
+        map: "",
+        players: 0,
+        maxPlayers: null,
+        online: false,
+        password: null,
+        playerList: [],
+        country: country,
+        location: ""
+      });
+      continue;
+    }
+    var playerList = tempusPlayerList(game.users);
+    var players = wholeNumber(game.playerCount, 0, 128);
+    if (players == null) players = playerList.length;
+    rows.push({
+      name: typeof game.hostname === "string" && game.hostname.trim() ? game.hostname.trim() : fallbackName,
+      address: address,
+      map: typeof game.currentMap === "string" ? game.currentMap : "",
+      players: players,
+      maxPlayers: wholeNumber(game.maxPlayers, 0, 128),
+      online: true,
+      password: null,
+      playerList: playerList,
+      country: country,
+      location: ""
+    });
+  }
+  return rows.length >= 5 ? rows : null;
+}
+
+function isoNow() {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+async function buildTempusSnapshot(fetchImpl) {
+  var servers = await readJson(fetchImpl, TEMPUS + "/servers/statusList", 2000000);
+  var rows = tempusServerRows(servers);
+  if (!rows) return null;
+  return {
+    source: TEMPUS + "/servers/statusList",
+    query: "tempus-statusList",
+    retrieved: isoNow(),
+    note: "Map, counts, and player names from Tempus statusList (HTTP). Refreshed by the Jump HUB Cloudflare Worker cron. Steamids are not included.",
+    servers: rows
+  };
+}
+
+async function refreshTempusSnapshot(env, fetchImpl) {
+  if (!env || !env.SNAPSHOTS) throw new Error("SNAPSHOTS binding missing");
+  var payload = await buildTempusSnapshot(fetchImpl);
+  if (!payload) throw new Error("Tempus statusList invalid");
+  await env.SNAPSHOTS.put(TEMPUS_SNAPSHOT_KEY, JSON.stringify(payload));
+  return payload;
+}
+
+async function readTempusSnapshot(env, fetchImpl, refreshIfMissing) {
+  if (!env || !env.SNAPSHOTS) return null;
+  var raw = await env.SNAPSHOTS.get(TEMPUS_SNAPSHOT_KEY);
+  if (raw) {
+    try {
+      var parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.servers) && parsed.servers.length >= 5) return parsed;
+    } catch (error) {
+      /* refresh below */
+    }
+  }
+  if (!refreshIfMissing) return null;
+  try {
+    return await refreshTempusSnapshot(env, fetchImpl);
+  } catch (error) {
+    return null;
+  }
+}
+
+async function serveTempusSnapshot(env, fetchImpl, origin) {
+  var payload = await readTempusSnapshot(env, fetchImpl, true);
+  if (!payload) return reply({ error: "Tempus server snapshot unavailable." }, 503, origin);
+  var headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "public, max-age=60",
+    "X-Content-Type-Options": "nosniff"
+  };
+  if (origin && allowedOrigin(origin)) Object.assign(headers, corsHeaders(origin));
+  return new Response(JSON.stringify(payload), { status: 200, headers: headers });
+}
+
+export async function handleRequest(request, fetchImpl, env) {
   var origin = request.headers.get("Origin") || "";
   var allowed = allowedOrigin(origin);
   if (request.method === "OPTIONS") {
@@ -271,7 +399,12 @@ export async function handleRequest(request, fetchImpl) {
     return new Response(null, { status: 204, headers: corsHeaders(origin) });
   }
   var path = new URL(request.url).pathname;
-  if (path !== "/player-records" && path !== "/group-times" && path !== "/maps") {
+  if (
+    path !== "/player-records" &&
+    path !== "/group-times" &&
+    path !== "/maps" &&
+    path !== "/servers/tempus"
+  ) {
     return reply({ error: "Not found." }, 404, origin);
   }
   if (!allowed) return reply({ error: "Origin not allowed." }, 403, "");
@@ -279,6 +412,9 @@ export async function handleRequest(request, fetchImpl) {
   // GET /maps avoids CORS preflight for the public catalog.
   if (path === "/maps" && (request.method === "GET" || request.method === "POST")) {
     return publicMapCatalog(fetchImpl, origin);
+  }
+  if (path === "/servers/tempus" && request.method === "GET") {
+    return serveTempusSnapshot(env, fetchImpl, origin);
   }
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405, origin);
 
@@ -325,7 +461,14 @@ export async function handleRequest(request, fetchImpl) {
 }
 
 export default {
-  fetch: function (request) {
-    return handleRequest(request, fetch);
+  fetch: function (request, env) {
+    return handleRequest(request, fetch, env);
+  },
+  scheduled: function (event, env, ctx) {
+    ctx.waitUntil(
+      refreshTempusSnapshot(env, fetch).catch(function (error) {
+        console.error("tempus snapshot refresh failed", String(error && error.message ? error.message : error));
+      })
+    );
   }
 };
