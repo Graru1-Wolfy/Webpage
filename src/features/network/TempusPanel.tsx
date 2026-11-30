@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   getRanks,
   getServers,
@@ -11,6 +12,11 @@ import { MapsGallery } from "./MapsGallery";
 import { titleFromRank } from "../../lib/rankTitles";
 
 type Tab = "servers" | "maps" | "ranks";
+
+function parseTab(raw: string | null): Tab {
+  if (raw === "maps" || raw === "ranks" || raw === "servers") return raw;
+  return "servers";
+}
 
 function serverName(s: TempusServer) {
   return s.server_info?.name || s.name || s.title || s.shortname || "Server";
@@ -27,7 +33,14 @@ function players(s: TempusServer) {
 }
 
 export function TempusPanel() {
-  const [tab, setTab] = useState<Tab>("servers");
+  const [params, setParams] = useSearchParams();
+  const tab = parseTab(params.get("tab"));
+  const setTab = (next: Tab) => {
+    const nextParams = new URLSearchParams(params);
+    if (next === "servers") nextParams.delete("tab");
+    else nextParams.set("tab", next);
+    setParams(nextParams, { replace: true });
+  };
   const [servers, setServers] = useState<TempusServer[]>([]);
   const [ranks, setRanks] = useState<Array<{ rank?: number; name?: string; points?: number; id?: number }>>([]);
   const [error, setError] = useState<string | null>(null);

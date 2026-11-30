@@ -31,7 +31,13 @@ export function NetworkPage() {
             key={n.id}
             type="button"
             className={`seg-btn${net === n.id ? " active" : ""}`}
-            onClick={() => setParams(n.id === "tempus" ? {} : { net: n.id })}
+            onClick={() => {
+              const next = new URLSearchParams();
+              if (n.id !== "tempus") next.set("net", n.id);
+              const tab = params.get("tab");
+              if (n.id === "tempus" && tab) next.set("tab", tab);
+              setParams(next);
+            }}
           >
             {n.label}
           </button>

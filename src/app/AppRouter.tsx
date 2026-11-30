@@ -13,10 +13,11 @@ import { HudsPage } from "../features/tools/HudsPage";
 import { CommunityPage } from "../features/tools/CommunityPage";
 import { CfgPage } from "../features/cfg/CfgPage";
 import { PrivacyPage } from "../features/privacy/PrivacyPage";
+import { appBasename } from "../lib/basePath";
 
 export function AppRouter() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={appBasename()}>
       <HashRedirect />
       <Routes>
         <Route path="/cfg" element={<CfgPage />} />

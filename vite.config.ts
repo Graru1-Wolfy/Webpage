@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
+/** GitHub project Pages: https://<user>.github.io/Webpage/ */
+const pagesBase = process.env.GITHUB_PAGES === "true" ? "/Webpage/" : "/";
+
 export default defineConfig({
+  base: pagesBase,
   plugins: [react()],
   resolve: {
     alias: {

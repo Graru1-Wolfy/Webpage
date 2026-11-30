@@ -11,6 +11,9 @@ const HASH_MAP: Record<string, string> = {
   tools: "/tools",
   cfg: "/cfg",
   editor: "/cfg",
+  maps: "/network?tab=maps",
+  ranks: "/network?tab=ranks",
+  servers: "/network?tab=servers",
 };
 
 export function HashRedirect() {
@@ -23,7 +26,6 @@ export function HashRedirect() {
       const path = HASH_MAP[raw];
       if (path) {
         navigate(path, { replace: true });
-        history.replaceState(null, "", path);
       }
     };
     apply();
