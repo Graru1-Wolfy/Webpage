@@ -151,18 +151,6 @@ function relayMapToPlaza(m: RelayMap): PlazaMapInfo {
   };
 }
 
-function formatDateAdded(unix: number | null | undefined) {
-  if (typeof unix !== "number" || !Number.isFinite(unix) || unix <= 0) return null;
-  const date = new Date(unix * 1000);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 function fmtCount(value: number | null | undefined) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   return value.toLocaleString();
@@ -601,23 +589,17 @@ export function MapsGallery() {
     if (points != null) sentence += ` with ${Math.round(points).toLocaleString()} points on ${source}`;
     sentence += ".";
     let detail =
-      "Recommend only tracks a points target and to-do totals. Map filters (tiers, ratings, tags) still control the list.";
+      "Points tracks a target and to-do totals. Map filters (including Finished) still control the list.";
     if (usual) detail += ` Usual finished group: ${usual}.`;
     if (gap != null && gap > 0) {
       detail += ` About ${Math.round(gap).toLocaleString()} points remain to the chosen target.`;
     }
-    detail +=
-      finishedFilter == null
-        ? " Finished maps stay visible."
-        : finishedFilter === "exclude"
-          ? " Finished maps are hidden."
-          : " Only finished maps are shown.";
     if (recordsState === "loading") {
       detail += " Finished maps from Tempus Plaza are still loading.";
     }
     setRecommendStatus(sentence);
     setRecommendDetail(detail);
-  }, [player, recommendResult, recommendOn, recordsState, finishedFilter]);
+  }, [player, recommendResult, recommendOn, recordsState]);
 
   function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
@@ -629,7 +611,7 @@ export function MapsGallery() {
     if (!matchesTriValue(m.solRating, solRatings)) return false;
     if (!matchesTriValue(m.demRating, demRatings)) return false;
     if (!matchesIntendedClass(m.intendedClass, intendedSol, intendedDem)) return false;
-    if (recommendOn && finishedFilter) {
+    if (player && finishedFilter) {
       const done = !!finishByMap[m.name];
       if (finishedFilter === "include" && !done) return false;
       if (finishedFilter === "exclude" && done) return false;
@@ -652,7 +634,7 @@ export function MapsGallery() {
     intendedDem,
     plazaTags,
     plazaTagsExclude,
-    recommendOn,
+    player,
     finishedFilter,
     finishByMap,
   ]);
@@ -681,7 +663,7 @@ export function MapsGallery() {
     demRatings,
     intendedSol,
     intendedDem,
-    recommendOn,
+    player,
     finishedFilter,
     finishByMap,
   ]);
@@ -705,7 +687,7 @@ export function MapsGallery() {
     intendedDem,
     plazaTags,
     plazaTagsExclude,
-    recommendOn,
+    player,
     finishedFilter,
   ]);
 
@@ -852,6 +834,7 @@ export function MapsGallery() {
     setIntendedDem(null);
     setPlazaTags([]);
     setPlazaTagsExclude([]);
+    setFinishedFilter(null);
   }
 
   const suggestPointsByMap = useMemo(() => {
@@ -924,13 +907,14 @@ export function MapsGallery() {
     <div className="maps-gallery surface-dense">
       <div className="panel maps-recommend-bar" style={{ marginBottom: "1rem" }}>
         <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-          <strong>Recommend</strong>
+          <strong>Points</strong>
           <div className="seg">
             <button
               type="button"
               className={`seg-btn${recommendOn ? " active" : ""}`}
               onClick={() => setRecommendOn(true)}
               disabled={!player}
+              title={player ? "Show points target and to-do" : "Lookup a player first"}
             >
               On
             </button>
@@ -949,7 +933,7 @@ export function MapsGallery() {
             value={playerQuery}
             onChange={(e) => setPlayerQuery(e.target.value)}
             placeholder={player ? `Player: ${player.name} (#${player.id}) — search to switch` : "Tempus player name, ID, or Steam64"}
-            aria-label="Recommend player search"
+            aria-label="Player search for Points and Finished filter"
             style={{ flex: 1, minWidth: 200 }}
             autoComplete="off"
           />
@@ -975,43 +959,26 @@ export function MapsGallery() {
         </form>
 
         {player && (
-          <>
-            <div className="seg" style={{ marginTop: "0.55rem" }}>
-              <button
-                type="button"
-                className={`seg-btn recommend-class-btn${recommendClass === "soldier" ? " active" : ""}`}
-                onClick={() => setRecommendClass("soldier")}
-                title="Recommend Soldier"
-              >
-                <img src={SOLDIER_ICON} alt="" width={18} height={18} />
-                Soldier
-              </button>
-              <button
-                type="button"
-                className={`seg-btn recommend-class-btn${recommendClass === "demoman" ? " active" : ""}`}
-                onClick={() => setRecommendClass("demoman")}
-                title="Recommend Demoman"
-              >
-                <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
-                Demoman
-              </button>
-            </div>
-            <div className="seg" style={{ marginTop: "0.4rem" }}>
-              <button
-                type="button"
-                className={`seg-btn finished-filter-btn${triClassName(finishedFilter || undefined)}`}
-                title="Finished: shown → finished only → hidden → shown"
-                aria-pressed={finishedFilter === "include"}
-                onClick={() => setFinishedFilter((prev) => cycleTriFlag(prev))}
-              >
-                {finishedFilter == null
-                  ? "Finished shown"
-                  : finishedFilter === "include"
-                    ? "Finished only"
-                    : "Finished hidden"}
-              </button>
-            </div>
-          </>
+          <div className="seg" style={{ marginTop: "0.55rem" }}>
+            <button
+              type="button"
+              className={`seg-btn recommend-class-btn${recommendClass === "soldier" ? " active" : ""}`}
+              onClick={() => setRecommendClass("soldier")}
+              title="Soldier records"
+            >
+              <img src={SOLDIER_ICON} alt="" width={18} height={18} />
+              Soldier
+            </button>
+            <button
+              type="button"
+              className={`seg-btn recommend-class-btn${recommendClass === "demoman" ? " active" : ""}`}
+              onClick={() => setRecommendClass("demoman")}
+              title="Demoman records"
+            >
+              <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
+              Demoman
+            </button>
+          </div>
         )}
 
         {recommendOn && player && (
@@ -1229,6 +1196,24 @@ export function MapsGallery() {
               className="search-input"
             />
           </label>
+          <button
+            type="button"
+            className={`filter-btn finished-filter-btn${triClassName(finishedFilter || undefined)}`}
+            title={
+              player
+                ? "Finished: shown → finished only → hidden → shown"
+                : "Lookup a player to filter by finished maps"
+            }
+            aria-pressed={finishedFilter === "include"}
+            disabled={!player}
+            onClick={() => setFinishedFilter((prev) => cycleTriFlag(prev))}
+          >
+            {finishedFilter == null
+              ? "Finished"
+              : finishedFilter === "include"
+                ? "Finished only"
+                : "Hide finished"}
+          </button>
           <button type="button" className="filter-btn" onClick={pickRandom} disabled={!filtered.length}>
             Random
           </button>
@@ -1247,7 +1232,6 @@ export function MapsGallery() {
             : undefined;
           const note = cardNote(m);
           const intended = intendedFromPlaza(m.intendedClass);
-          const dateLabel = formatDateAdded(m.dateAdded);
           return (
             <button
               key={m.name}
@@ -1260,93 +1244,88 @@ export function MapsGallery() {
                 <span className="map-card-top">
                   <span className="plaza-map-name">{m.name}</span>
                   {intended === "soldier" && (
-                    <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={32} height={32} />
+                    <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={26} height={26} />
                   )}
                   {intended === "demoman" && (
-                    <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={32} height={32} />
+                    <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={26} height={26} />
                   )}
                 </span>
 
-                <span className="map-card-classes">
-                  <span className="map-card-class sol">
-                    <span className="map-card-class-head">
-                      <span>Soldier</span>
-                    </span>
-                    <span className="map-card-pills">
-                      <span className={`tier-badge tier-${m.solTier ?? 0}`}>T{m.solTier ?? "—"}</span>
-                      <span className={`rating-badge rating-${m.solRating ?? 0}`}>R{m.solRating ?? "—"}</span>
-                    </span>
-                    <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
-                  </span>
-                  <span className="map-card-class demo">
-                    <span className="map-card-class-head">
-                      <span>Demoman</span>
-                    </span>
-                    <span className="map-card-pills">
-                      <span className={`tier-badge tier-${m.demTier ?? 0}`}>T{m.demTier ?? "—"}</span>
-                      <span className={`rating-badge rating-${m.demRating ?? 0}`}>R{m.demRating ?? "—"}</span>
-                    </span>
-                    <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
-                  </span>
-                </span>
-
-                <span className="map-card-zones">
-                  <span>
-                    <span className="map-card-zone-label">Courses</span>
-                    <strong>{fmtCount(m.courses)}</strong>
-                  </span>
-                  <span>
-                    <span className="map-card-zone-label">Bonuses</span>
-                    <strong>{fmtCount(m.bonuses)}</strong>
-                  </span>
-                </span>
-
-                {m.tags.length > 0 && (
-                  <span className="map-card-tags">
-                    {m.tags.slice(0, 4).map((tag) => (
-                      <span
-                        key={tag.name}
-                        className="map-tag-pill"
-                        style={tag.color ? { borderColor: tag.color, color: "#fff" } : undefined}
-                      >
-                        {tag.name}
+                <span className="map-card-stack">
+                  <span className="map-card-classes">
+                    <span className="map-card-class sol">
+                      <span className="map-card-pills">
+                        <span className={`tier-badge tier-${m.solTier ?? 0}`}>T{m.solTier ?? "—"}</span>
+                        <span className={`rating-badge rating-${m.solRating ?? 0}`}>R{m.solRating ?? "—"}</span>
                       </span>
-                    ))}
+                      <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
+                    </span>
+                    <span className="map-card-class demo">
+                      <span className="map-card-pills">
+                        <span className={`tier-badge tier-${m.demTier ?? 0}`}>T{m.demTier ?? "—"}</span>
+                        <span className={`rating-badge rating-${m.demRating ?? 0}`}>R{m.demRating ?? "—"}</span>
+                      </span>
+                      <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
+                    </span>
                   </span>
-                )}
 
-                {note && <span className="map-card-finish">{note}</span>}
-                {dateLabel && <span className="map-card-date">Date Added: {dateLabel}</span>}
-                {recommendOn && (
-                  <span className="map-card-todo-row">
-                    {todoList.some((t) => t.name === m.name) ? (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeTodo(m.name);
-                        }}
-                      >
-                        Remove to-do
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-cta"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addTodo(m.name, suggestPointsByMap[m.name]);
-                        }}
-                      >
-                        Add to-do
-                        {suggestPointsByMap[m.name]
-                          ? ` · ${formatSuggestPoints(suggestPointsByMap[m.name])} pts`
-                          : ""}
-                      </button>
-                    )}
+                  <span className="map-card-zones">
+                    <span>
+                      <span className="map-card-zone-label">Courses</span>
+                      <strong>{fmtCount(m.courses)}</strong>
+                    </span>
+                    <span>
+                      <span className="map-card-zone-label">Bonuses</span>
+                      <strong>{fmtCount(m.bonuses)}</strong>
+                    </span>
                   </span>
-                )}
+
+                  {m.tags.length > 0 && (
+                    <span className="map-card-tags">
+                      {m.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag.name}
+                          className="map-tag-pill"
+                          style={tag.color ? { borderColor: tag.color, color: "#fff" } : undefined}
+                        >
+                          {tag.name}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+
+                  {note && <span className="map-card-finish">{note}</span>}
+                  {recommendOn && (
+                    <span className="map-card-todo-row">
+                      {todoList.some((t) => t.name === m.name) ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeTodo(m.name);
+                          }}
+                        >
+                          Remove to-do
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-cta"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addTodo(m.name, suggestPointsByMap[m.name]);
+                          }}
+                        >
+                          Add to-do
+                          {suggestPointsByMap[m.name]
+                            ? ` · ${formatSuggestPoints(suggestPointsByMap[m.name])} pts`
+                            : ""}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </span>
               </span>
             </button>
           );

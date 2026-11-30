@@ -145,7 +145,7 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
           {finishNote && <p className="map-card-finish">{finishNote}</p>}
           {dateLabel && <p className="map-card-date">Date Added: {dateLabel}</p>}
 
-          <div className="toolbar" style={{ marginTop: "1rem" }}>
+          <div className="map-detail-actions">
             <a
               className="btn btn-cta"
               href={`https://tempus2.xyz/maps/${encodeURIComponent(map.name)}`}
