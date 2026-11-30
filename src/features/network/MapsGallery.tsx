@@ -464,16 +464,30 @@ export function MapsGallery() {
     }
   }
 
-  const finishByMap = useMemo(() => {
-    const out: Record<string, PlazaRecord> = Object.create(null);
+  /** Map finishes for both classes (Plaza map records only). */
+  const finishesByMap = useMemo(() => {
+    const out: Record<string, { soldier?: PlazaRecord; demoman?: PlazaRecord }> = Object.create(null);
     if (recordsState !== "ready" || !records) return out;
     for (const row of records) {
-      if (!row || row.class !== jumpClass) continue;
-      if (row.type && row.type !== "map") continue;
-      if (!out[row.map]) out[row.map] = row;
+      if (!row || (row.type && row.type !== "map")) continue;
+      const cls =
+        row.class === "demoman" ? "demoman" : row.class === "soldier" ? "soldier" : null;
+      if (!cls || typeof row.map !== "string") continue;
+      const slot = out[row.map] || (out[row.map] = {});
+      if (!slot[cls]) slot[cls] = row;
     }
     return out;
-  }, [records, recordsState, jumpClass]);
+  }, [records, recordsState]);
+
+  /** Active Points-class finish only — drives Finished filter, climbs, and to-do estimates. */
+  const finishByMap = useMemo(() => {
+    const out: Record<string, PlazaRecord> = Object.create(null);
+    for (const [name, both] of Object.entries(finishesByMap)) {
+      const row = both[jumpClass];
+      if (row) out[name] = row;
+    }
+    return out;
+  }, [finishesByMap, jumpClass]);
 
   const timeLeftFor = (row: PlazaRecord | undefined) => {
     if (!row || typeof row.duration !== "number") return null;
@@ -882,23 +896,58 @@ export function MapsGallery() {
     setSelected(pick.name);
   }
 
+  function finishGroupLabel(row: PlazaRecord | undefined): string {
+    if (!row) return "";
+    return row.group || groupName(row.placement ?? null) || "Done";
+  }
+
+  /** Compact climb/status for the active Points class (card footer). */
   function cardNote(map: MapRow): string {
+    const row = finishByMap[map.name];
+    if (!row) return "";
+    const group = finishGroupLabel(row);
     const improve = improveByMap[map.name];
     if (improve) {
       const left = formatTimeLeft(improve.timeLeft);
-      return `${left ? `${left} to ${improve.group}` : improve.group} · +${formatSuggestPoints(improve.gain)} pts`;
+      return [group, left ? `${left}→${improve.group}` : improve.group, `+${formatSuggestPoints(improve.gain)}`]
+        .filter(Boolean)
+        .join(" · ");
     }
-    const row = finishByMap[map.name];
-    if (!row) return "";
-    const parts = ["Finished"];
-    const group = row.group || groupName(row.placement ?? null);
+    const parts: string[] = [];
     if (group) parts.push(group);
     if (typeof row.points === "number") parts.push(`${formatSuggestPoints(row.points)} pts`);
     const step = nextGroupStep(row.placement ?? null);
     const left = timeLeftFor(row);
     const label = left != null ? formatTimeLeft(left) : "";
-    if (step && label) parts.push(`${label} to ${step.group}`);
+    if (step && label) parts.push(`${label}→${step.group}`);
     return parts.join(" · ");
+  }
+
+  /** Full Sol/Demo finish summary for the detail popup. */
+  function detailFinishNote(map: MapRow): string {
+    const both = finishesByMap[map.name];
+    if (!both) return "";
+    const bits: string[] = [];
+    for (const cls of ["soldier", "demoman"] as const) {
+      const row = both[cls];
+      if (!row) continue;
+      const label = cls === "demoman" ? "Demo" : "Sol";
+      const group = finishGroupLabel(row);
+      const pts =
+        typeof row.points === "number" ? `${formatSuggestPoints(row.points)} pts` : "";
+      const improve = cls === jumpClass ? improveByMap[map.name] : null;
+      if (improve) {
+        const left = formatTimeLeft(improve.timeLeft);
+        bits.push(
+          [label, group, left ? `${left}→${improve.group}` : null, `+${formatSuggestPoints(improve.gain)}`]
+            .filter(Boolean)
+            .join(" · "),
+        );
+      } else {
+        bits.push([label, group, pts].filter(Boolean).join(" · "));
+      }
+    }
+    return bits.join("  |  ");
   }
 
   const selectedRow = maps.find((m) => m.name === selected) || null;
@@ -1231,6 +1280,9 @@ export function MapsGallery() {
             ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
             : undefined;
           const note = cardNote(m);
+          const finishes = finishesByMap[m.name];
+          const solFinish = finishes?.soldier;
+          const demFinish = finishes?.demoman;
           const intended = intendedFromPlaza(m.intendedClass);
           return (
             <button
@@ -1253,19 +1305,29 @@ export function MapsGallery() {
 
                 <span className="map-card-stack">
                   <span className="map-card-classes">
-                    <span className="map-card-class sol">
+                    <span className={`map-card-class sol${solFinish ? " is-finished" : ""}`}>
                       <span className="map-card-pills">
                         <span className={`tier-badge tier-${m.solTier ?? 0}`}>T{m.solTier ?? "—"}</span>
                         <span className={`rating-badge rating-${m.solRating ?? 0}`}>R{m.solRating ?? "—"}</span>
                       </span>
                       <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
+                      {solFinish && (
+                        <span className="map-card-finish-badge" title="Soldier finish">
+                          {finishGroupLabel(solFinish)}
+                        </span>
+                      )}
                     </span>
-                    <span className="map-card-class demo">
+                    <span className={`map-card-class demo${demFinish ? " is-finished" : ""}`}>
                       <span className="map-card-pills">
                         <span className={`tier-badge tier-${m.demTier ?? 0}`}>T{m.demTier ?? "—"}</span>
                         <span className={`rating-badge rating-${m.demRating ?? 0}`}>R{m.demRating ?? "—"}</span>
                       </span>
                       <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
+                      {demFinish && (
+                        <span className="map-card-finish-badge" title="Demoman finish">
+                          {finishGroupLabel(demFinish)}
+                        </span>
+                      )}
                     </span>
                   </span>
 
@@ -1294,34 +1356,52 @@ export function MapsGallery() {
                     </span>
                   )}
 
-                  {note && <span className="map-card-finish">{note}</span>}
-                  {recommendOn && (
-                    <span className="map-card-todo-row">
-                      {todoList.some((t) => t.name === m.name) ? (
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeTodo(m.name);
-                          }}
-                        >
-                          Remove to-do
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-cta"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            addTodo(m.name, suggestPointsByMap[m.name]);
-                          }}
-                        >
-                          Add to-do
-                          {suggestPointsByMap[m.name]
-                            ? ` · ${formatSuggestPoints(suggestPointsByMap[m.name])} pts`
-                            : ""}
-                        </button>
+                  {(note || recommendOn) && (
+                    <span className="map-card-finish-row">
+                      {note && (
+                        <>
+                          <img
+                            src={jumpClass === "demoman" ? DEMOMAN_ICON : SOLDIER_ICON}
+                            alt=""
+                            className="map-card-finish-class"
+                            width={14}
+                            height={14}
+                            title={jumpClass === "demoman" ? "Demoman climb" : "Soldier climb"}
+                          />
+                          <span className="map-card-finish" title={note}>
+                            {note}
+                          </span>
+                        </>
+                      )}
+                      {recommendOn && (
+                        <span className="map-card-todo-row">
+                          {todoList.some((t) => t.name === m.name) ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeTodo(m.name);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-cta"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                addTodo(m.name, suggestPointsByMap[m.name]);
+                              }}
+                            >
+                              To-do
+                              {suggestPointsByMap[m.name]
+                                ? ` · ${formatSuggestPoints(suggestPointsByMap[m.name])}`
+                                : ""}
+                            </button>
+                          )}
+                        </span>
                       )}
                     </span>
                   )}
@@ -1364,7 +1444,7 @@ export function MapsGallery() {
         <MapDetailModal
           map={selectedRow}
           backgroundUrl={bg[selectedRow.name]}
-          finishNote={cardNote(selectedRow) || undefined}
+          finishNote={detailFinishNote(selectedRow) || undefined}
           onClose={() => setSelected(null)}
         />
       )}

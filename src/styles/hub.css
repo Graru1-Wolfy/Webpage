@@ -744,14 +744,32 @@ a.seg-btn {
   font-size: 0.85rem;
 }
 
+.map-card-finish-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.map-card-finish-class {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  image-rendering: pixelated;
+  opacity: 0.95;
+}
+
 .map-card-todo-row {
   display: flex;
-  margin-top: 0.25rem;
+  flex: none;
+  margin: 0;
+  margin-left: auto;
 }
 
 .map-card-todo-row .btn {
-  font-size: 0.75rem;
-  padding: 0.25rem 0.55rem;
+  font-size: 0.7rem;
+  padding: 0.18rem 0.42rem;
+  white-space: nowrap;
 }
 
 
@@ -959,6 +977,18 @@ a.seg-btn {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.map-card-class.is-finished {
+  border-color: rgba(61, 186, 111, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(61, 186, 111, 0.25);
+}
+
+.map-card-finish-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgba(140, 230, 175, 0.98);
+}
+
 .map-card-class-head {
   display: inline-flex;
   align-items: center;
@@ -1040,8 +1070,13 @@ a.seg-btn {
 
 .map-card-finish {
   display: block;
-  font-size: 0.72rem;
-  line-height: 1.3;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  line-height: 1.25;
   color: rgba(255, 220, 150, 0.95);
 }
 
