@@ -24,7 +24,8 @@ export type MapDetailRow = {
 type Props = {
   map: MapDetailRow;
   backgroundUrl?: string;
-  finishNote?: string;
+  solClimb?: string;
+  demClimb?: string;
   onClose: () => void;
 };
 
@@ -45,7 +46,7 @@ function fmtCount(value: number | null | undefined) {
   return value.toLocaleString();
 }
 
-export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Props) {
+export function MapDetailModal({ map, backgroundUrl, solClimb, demClimb, onClose }: Props) {
   const intended = intendedFromPlaza(map.intendedClass);
   const dateLabel = formatDateAdded(map.dateAdded);
 
@@ -66,15 +67,19 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
               : undefined
           }
         >
-          <header className="map-detail-hero-bar">
-            <h2 id="map-detail-title">{map.name}</h2>
+          <header className="map-detail-hero-bar map-card-top">
+            <h2 id="map-detail-title" className="plaza-map-name">
+              {map.name}
+            </h2>
             <div className="map-detail-hero-icons">
-              {(intended === "soldier" || intended === "both") && (
-                <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={32} height={32} />
-              )}
-              {(intended === "demoman" || intended === "both") && (
-                <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={32} height={32} />
-              )}
+              <span className="map-card-intended" aria-label={`Intended: ${intended}`}>
+                {(intended === "soldier" || intended === "both") && (
+                  <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={22} height={22} />
+                )}
+                {(intended === "demoman" || intended === "both") && (
+                  <img src={DEMOMAN_ICON} alt="Demoman intended" className="class-icon-badge" width={22} height={22} />
+                )}
+              </span>
               <button type="button" className="btn" onClick={onClose} aria-label="Close">
                 ×
               </button>
@@ -82,32 +87,37 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
           </header>
         </div>
 
-        <div className="map-detail-body">
+        <div className="map-detail-body map-card-stack">
           <p className="map-detail-authors">
             <strong>Authors</strong>
             <span>{map.authors || "Unknown"}</span>
           </p>
 
+          <div className="map-card-class-labels">
+            <span>Soldier</span>
+            <span>Demoman</span>
+          </div>
+
           <div className="map-card-classes">
-            <div className="map-card-class sol">
-              <div className="map-card-class-head">
-                <span>Soldier</span>
-              </div>
+            <div className={`map-card-class sol${solClimb ? " is-finished" : ""}`}>
               <div className="map-card-pills">
                 <span className={`tier-badge tier-${map.solTier ?? 0}`}>T{map.solTier ?? "—"}</span>
                 <span className={`rating-badge rating-${map.solRating ?? 0}`}>R{map.solRating ?? "—"}</span>
               </div>
               <div className="map-card-completions">{fmtCount(map.solCompletions)} completions</div>
+              <span className={`map-card-finish-badge${solClimb ? "" : " is-empty"}`} title="Soldier finish">
+                {solClimb || "\u00a0"}
+              </span>
             </div>
-            <div className="map-card-class demo">
-              <div className="map-card-class-head">
-                <span>Demoman</span>
-              </div>
+            <div className={`map-card-class demo${demClimb ? " is-finished" : ""}`}>
               <div className="map-card-pills">
                 <span className={`tier-badge tier-${map.demTier ?? 0}`}>T{map.demTier ?? "—"}</span>
                 <span className={`rating-badge rating-${map.demRating ?? 0}`}>R{map.demRating ?? "—"}</span>
               </div>
               <div className="map-card-completions">{fmtCount(map.demCompletions)} completions</div>
+              <span className={`map-card-finish-badge${demClimb ? "" : " is-empty"}`} title="Demoman finish">
+                {demClimb || "\u00a0"}
+              </span>
             </div>
           </div>
 
@@ -136,7 +146,6 @@ export function MapDetailModal({ map, backgroundUrl, finishNote, onClose }: Prop
             </div>
           )}
 
-          {finishNote && <p className="map-card-finish">{finishNote}</p>}
           {dateLabel && <p className="map-card-date">Date Added: {dateLabel}</p>}
 
           <div className="map-detail-actions">

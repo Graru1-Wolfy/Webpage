@@ -920,29 +920,8 @@ export function MapsGallery() {
     return group;
   }
 
-  /** Full Sol/Demo finish summary for the detail popup. */
-  function detailFinishNote(map: MapRow): string {
-    const both = finishesByMap[map.name];
-    if (!both) return "";
-    const bits: string[] = [];
-    for (const cls of ["soldier", "demoman"] as const) {
-      const row = both[cls];
-      if (!row) continue;
-      const label = cls === "demoman" ? "Demo" : "Sol";
-      const climb = classClimbLabel(row);
-      const gain = groupPointGain(row);
-      const pts =
-        gain && gain.gain > 0
-          ? `+${formatSuggestPoints(gain.gain)}`
-          : typeof row.points === "number"
-            ? `${formatSuggestPoints(row.points)} pts`
-            : "";
-      bits.push([label, climb, pts].filter(Boolean).join(" · "));
-    }
-    return bits.join("  |  ");
-  }
-
   const selectedRow = maps.find((m) => m.name === selected) || null;
+  const selectedFinishes = selectedRow ? finishesByMap[selectedRow.name] : undefined;
 
   return (
     <div className="maps-gallery surface-dense">
@@ -1422,7 +1401,8 @@ export function MapsGallery() {
         <MapDetailModal
           map={selectedRow}
           backgroundUrl={bg[selectedRow.name]}
-          finishNote={detailFinishNote(selectedRow) || undefined}
+          solClimb={classClimbLabel(selectedFinishes?.soldier) || undefined}
+          demClimb={classClimbLabel(selectedFinishes?.demoman) || undefined}
           onClose={() => setSelected(null)}
         />
       )}
