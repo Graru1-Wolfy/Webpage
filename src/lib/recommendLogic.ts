@@ -19,6 +19,14 @@ export type PlazaMapInfo = {
   soldier_rating?: number | null;
   demoman_rating?: number | null;
   tags?: Array<{ name: string; class?: string }>;
+  soldier_g1?: number | null;
+  soldier_g2?: number | null;
+  soldier_g3?: number | null;
+  soldier_g4?: number | null;
+  demoman_g1?: number | null;
+  demoman_g2?: number | null;
+  demoman_g3?: number | null;
+  demoman_g4?: number | null;
 };
 
 export type PlazaRecord = {
@@ -30,6 +38,7 @@ export type PlazaRecord = {
   placement?: number | null;
   points?: number | null;
   duration?: number | null;
+  group?: string | null;
 };
 
 export type SuggestionItem = {
@@ -73,6 +82,100 @@ export function formatSuggestPoints(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
   const rounded = Math.round(value * 100) / 100;
   return rounded.toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+}
+
+export function formatDuration(seconds: number | null | undefined): string {
+  const total = Number(seconds) || 0;
+  const minutes = Math.floor(total / 60);
+  let rest = (total - minutes * 60).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  if (minutes && Number(rest) < 10) rest = `0${rest}`;
+  return minutes ? `${minutes}:${rest}` : rest;
+}
+
+export function formatTimeLeft(seconds: number | null | undefined): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
+  const text = formatDuration(seconds);
+  return text.includes(":") ? text : `${text}s`;
+}
+
+export function nextGroupStep(placement: number | null | undefined) {
+  const current = Math.floor(Number(placement));
+  const next =
+    current === 15 ? 14 : current === 14 ? 13 : current === 13 ? 12 : current === 12 ? 11 : 0;
+  if (!next) return null;
+  return { placement: next, group: groupName(next) };
+}
+
+export function groupPointGain(record: PlazaRecord | null | undefined) {
+  if (!record) return null;
+  const next = nextGroupStep(record.placement ?? null);
+  if (!next || typeof record.points !== "number") return null;
+  if (record.tier == null || record.rating == null) return null;
+  const nextPoints = plazaPoints(record.tier, record.rating, next.placement);
+  if (nextPoints == null) return null;
+  const gain = Math.round((nextPoints - record.points) * 100) / 100;
+  if (!(gain > 0)) return null;
+  return { group: next.group, placement: next.placement, points: nextPoints, gain };
+}
+
+/** Plaza map field for the rank cutoff that defines a G-group boundary. */
+export function cutoffRank(info: PlazaMapInfo | null | undefined, jumpClass: JumpClass, group: string) {
+  if (!info || !group || group.charAt(0) !== "G") return null;
+  const key = `${jumpClass === "demoman" ? "demoman_g" : "soldier_g"}${group.charAt(1)}` as keyof PlazaMapInfo;
+  const value = info[key];
+  return typeof value === "number" ? value : null;
+}
+
+export type ImprovementItem = {
+  map: CatalogMap;
+  tier: number;
+  gain: number;
+  timeLeft: number;
+  group: string;
+  points: number;
+  improve: true;
+};
+
+export function closeGroupImprovements(
+  items: Array<ImprovementItem | SuggestionItem> | null | undefined,
+  cap: number,
+): ImprovementItem[] {
+  let limit = Math.floor(Number(cap));
+  if (!(limit >= 1)) limit = 10;
+  return (items || [])
+    .filter((item): item is ImprovementItem => {
+      return !!(
+        item &&
+        item.improve &&
+        typeof item.timeLeft === "number" &&
+        item.timeLeft > 0 &&
+        item.timeLeft <= 2 &&
+        typeof item.gain === "number" &&
+        item.gain > 0 &&
+        item.tier >= 1 &&
+        item.tier <= limit
+      );
+    })
+    .sort((a, b) => {
+      if (a.timeLeft !== b.timeLeft) return a.timeLeft - b.timeLeft;
+      return b.gain - a.gain;
+    });
+}
+
+function mergeImprovements(
+  improvements: SuggestionItem[],
+  items: SuggestionItem[],
+): SuggestionItem[] {
+  if (!improvements.length) return items;
+  const seen: Record<string, true> = Object.create(null);
+  const merged: SuggestionItem[] = [];
+  for (const item of [...improvements, ...items]) {
+    const name = item?.map?.name;
+    if (!name || seen[name]) continue;
+    seen[name] = true;
+    merged.push(item);
+  }
+  return merged;
 }
 
 function classTier(map: CatalogMap, jumpClass: JumpClass): number | null {
@@ -247,6 +350,7 @@ export function selectSuggestions(
     gap?: number | null;
     limit?: number;
     includeFinished?: boolean;
+    improvements?: Array<ImprovementItem | SuggestionItem> | null;
   } = {},
 ) {
   const jumpClass: JumpClass = options.jumpClass === "demoman" ? "demoman" : "soldier";
@@ -299,6 +403,24 @@ export function selectSuggestions(
 
   const gap = typeof options.gap === "number" ? options.gap : null;
   const limit = typeof options.limit === "number" ? options.limit : 40;
+  const improvements =
+    goal === "points" && gap != null && gap > 0
+      ? closeGroupImprovements(options.improvements, cap).map(
+          (item): SuggestionItem => ({
+            map: item.map,
+            tier: item.tier,
+            rating: 4,
+            placement: 15,
+            group: item.group,
+            points: item.points,
+            tags: [],
+            finished: true,
+            improve: true,
+            gain: item.gain,
+            timeLeft: item.timeLeft,
+          }),
+        )
+      : [];
   const fresh = items.filter((item) => !item.finished);
   const done = items
     .filter((item) => item.finished)
@@ -315,7 +437,7 @@ export function selectSuggestions(
       established,
       cap,
       tagCounts,
-      items: [...pool, ...done].slice(0, limit),
+      items: mergeImprovements(improvements, [...pool, ...done]).slice(0, limit),
     };
   }
 
@@ -323,5 +445,10 @@ export function selectSuggestions(
     (a, b) =>
       a.tier - b.tier || a.rating - b.rating || a.map.name.localeCompare(b.map.name),
   );
-  return { established, cap, tagCounts, items: items.slice(0, limit) };
+  return {
+    established,
+    cap,
+    tagCounts,
+    items: mergeImprovements(improvements, items).slice(0, limit),
+  };
 }

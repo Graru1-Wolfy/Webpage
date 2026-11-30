@@ -835,6 +835,18 @@ a.seg-btn {
   font-variant-numeric: tabular-nums;
 }
 
+.plaza-map-note {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.tag-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Tag filter modal */
 .tag-modal-root {
   position: fixed;

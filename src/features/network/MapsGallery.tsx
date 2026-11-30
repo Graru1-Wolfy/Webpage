@@ -1,21 +1,58 @@
-import { useEffect, useMemo, useState } from "react";
-import { getDetailedMaps, getPlayerStats, pickClassDifficulty } from "../../lib/tempusClient";
-import { fetchRelayMaps } from "../../lib/plazaRelay";
-import { plazaMapUrl, resolveMapBackground } from "../../lib/plazaMaps";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  getDetailedMaps,
+  getPlayerStats,
+  pickClassDifficulty,
+  searchPlayersAndMaps,
+} from "../../lib/tempusClient";
+import {
+  fetchRelayGroupTimes,
+  fetchRelayMaps,
+  fetchRelayPlayerRecords,
+  type RelayMap,
+} from "../../lib/plazaRelay";
+import { ALL_PLAZA_TAGS, plazaMapUrl, resolveMapBackground } from "../../lib/plazaMaps";
+import { loadStoredId, resolveAndSetPlayer } from "../../lib/profileStore";
+import { titleFromRank } from "../../lib/rankTitles";
+import {
+  type CatalogMap,
+  type ImprovementItem,
+  type JumpClass,
+  type PlazaMapInfo,
+  type PlazaRecord,
+  type SuggestGoal,
+  cutoffRank,
+  establishedTier,
+  finishedMapNames,
+  formatSuggestPoints,
+  formatTimeLeft,
+  groupName,
+  groupPointGain,
+  nextGroupStep,
+  selectSuggestions,
+  suggestBand,
+  usualGroup,
+} from "../../lib/recommendLogic";
 import { MapTagFilterModal } from "./MapTagFilterModal";
-import { loadStoredId } from "../../lib/profileStore";
-import { suggestedMinTierFromRank, titleFromRank } from "../../lib/rankTitles";
 
-type MapRow = {
-  name: string;
+type MapRow = CatalogMap & {
   id?: number | null;
-  solTier?: number | null;
-  demTier?: number | null;
-  solRating?: number | null;
-  demRating?: number | null;
   authors?: string;
   tags: string[];
   completions?: number;
+};
+
+type PlayerHit = { id: number; name: string };
+
+type PlazaRanks = {
+  soldier?: { rank: number; points: number; next_points?: number | null } | null;
+  demoman?: { rank: number; points: number; next_points?: number | null } | null;
+};
+
+type PlayerStats = {
+  class_rank_info?: Record<string, { rank?: number; points?: number; total?: number; title?: string }>;
+  pr_stats?: { map?: { count?: number } };
+  player_info?: { name?: string; id?: number };
 };
 
 const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0] as const;
@@ -38,11 +75,36 @@ function matchesRating(value: number | null | undefined, selected: number[]) {
   return selected.includes(Number(value));
 }
 
-/**
- * Prefer Tempus detailedList (allowed from github.io). Enrich tags via Plaza relay when
- * the browser is allowed to reach *.workers.dev (NoScript often blocks it).
- */
-async function loadMapsCatalog(): Promise<{ maps: MapRow[]; note: string | null }> {
+function jumpClassFromIntended(wantSol: boolean, wantDemo: boolean): JumpClass {
+  if (wantDemo && !wantSol) return "demoman";
+  return "soldier";
+}
+
+function relayMapToPlaza(m: RelayMap): PlazaMapInfo {
+  return {
+    name: m.name,
+    id: m.id,
+    soldier_tier: m.soldier_tier,
+    demoman_tier: m.demoman_tier,
+    soldier_rating: m.soldier_rating,
+    demoman_rating: m.demoman_rating,
+    tags: m.tags,
+    soldier_g1: m.soldier_g1,
+    soldier_g2: m.soldier_g2,
+    soldier_g3: m.soldier_g3,
+    soldier_g4: m.soldier_g4,
+    demoman_g1: m.demoman_g1,
+    demoman_g2: m.demoman_g2,
+    demoman_g3: m.demoman_g3,
+    demoman_g4: m.demoman_g4,
+  };
+}
+
+async function loadMapsCatalog(): Promise<{
+  maps: MapRow[];
+  plazaMaps: PlazaMapInfo[];
+  note: string | null;
+}> {
   const detailed = (await getDetailedMaps()) as Array<{
     name: string;
     id?: number;
@@ -75,8 +137,10 @@ async function loadMapsCatalog(): Promise<{ maps: MapRow[]; note: string | null 
   }
 
   let note: string | null = null;
+  let plazaMaps: PlazaMapInfo[] = [];
   try {
     const plaza = await fetchRelayMaps();
+    plazaMaps = plaza.map(relayMapToPlaza);
     for (const m of plaza) {
       const row = byName.get(m.name);
       const tags = (m.tags || []).map((t) => t.name).filter(Boolean);
@@ -106,7 +170,7 @@ async function loadMapsCatalog(): Promise<{ maps: MapRow[]; note: string | null 
       "Plaza tag relay blocked (extensions like NoScript often block *.workers.dev). Showing Tempus catalog; allow confusion-quartz.workers.dev for Plaza tags.";
   }
 
-  return { maps: [...byName.values()], note };
+  return { maps: [...byName.values()], plazaMaps, note };
 }
 
 async function resolveBackgroundsLimited(
@@ -118,19 +182,20 @@ async function resolveBackgroundsLimited(
   let index = 0;
   async function worker() {
     while (index < names.length) {
+      const i = index++;
+      const name = names[i];
       if (cancelled()) return;
-      const name = names[index++];
       const url = await resolveMapBackground(name);
-      if (cancelled()) return;
-      if (url) onHit(name, url);
+      if (cancelled() || !url) continue;
+      onHit(name, url);
     }
   }
-  const n = Math.max(1, Math.min(concurrency, names.length));
-  await Promise.all(Array.from({ length: n }, () => worker()));
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
 }
 
 export function MapsGallery() {
   const [maps, setMaps] = useState<MapRow[]>([]);
+  const [plazaMaps, setPlazaMaps] = useState<PlazaMapInfo[]>([]);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +204,6 @@ export function MapsGallery() {
   const [plazaTags, setPlazaTags] = useState<string[]>([]);
   const [tagModal, setTagModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [suggestNote, setSuggestNote] = useState<string | null>(null);
   const [page, setPage] = useState(0);
 
   const [solTiers, setSolTiers] = useState<number[]>([]);
@@ -149,12 +213,39 @@ export function MapsGallery() {
   const [wantSol, setWantSol] = useState(false);
   const [wantDemo, setWantDemo] = useState(false);
 
+  const [recommendOn, setRecommendOn] = useState(false);
+  const [goal, setGoal] = useState<SuggestGoal>("practice");
+  const [showFinished, setShowFinished] = useState(true);
+  const [tierCapChoice, setTierCapChoice] = useState<number | null>(null);
+  const [player, setPlayer] = useState<PlayerHit | null>(null);
+  const [stats, setStats] = useState<PlayerStats | null>(null);
+  const [records, setRecords] = useState<PlazaRecord[] | null>(null);
+  const [plazaRanks, setPlazaRanks] = useState<PlazaRanks | null>(null);
+  const [recordsState, setRecordsState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [playerQuery, setPlayerQuery] = useState("");
+  const [playerHits, setPlayerHits] = useState<PlayerHit[]>([]);
+  const [playerBusy, setPlayerBusy] = useState(false);
+  const [recommendStatus, setRecommendStatus] = useState("");
+  const [recommendDetail, setRecommendDetail] = useState("");
+  const [groupTimeCache, setGroupTimeCache] = useState<Record<string, number | false>>({});
+  const groupTimeFlight = useRef<Record<string, true>>({});
+
+  const jumpClass = jumpClassFromIntended(wantSol, wantDemo);
+  const plazaByName = useMemo(() => {
+    const map: Record<string, PlazaMapInfo> = Object.create(null);
+    for (const info of plazaMaps) {
+      if (info?.name) map[info.name] = info;
+    }
+    return map;
+  }, [plazaMaps]);
+
   useEffect(() => {
     setBusy(true);
     setError(null);
     loadMapsCatalog()
-      .then(({ maps: list, note }) => {
+      .then(({ maps: list, plazaMaps: plaza, note }) => {
         setMaps(list);
+        setPlazaMaps(plaza);
         setRelayNote(note);
       })
       .catch(() => setError("Could not load Tempus map catalog."))
@@ -164,41 +255,392 @@ export function MapsGallery() {
   useEffect(() => {
     const id = loadStoredId();
     if (!id) return;
-    getPlayerStats(id)
-      .then((stats) => {
-        const s = stats as {
-          player_info?: { name?: string };
-          class_rank_info?: Record<string, { rank?: number; points?: number }>;
-        };
-        const solRank = s.class_rank_info?.["3"]?.rank;
-        const demRank = s.class_rank_info?.["4"]?.rank;
-        const name = s.player_info?.name || "Player";
-        setSuggestNote(
-          `${name} · Sol ${titleFromRank(solRank).title} (suggested T${suggestedMinTierFromRank(solRank)}+) · Demo ${titleFromRank(demRank).title} (suggested T${suggestedMinTierFromRank(demRank)}+)`,
-        );
-      })
-      .catch(() => {});
+    void adoptPlayer({ id, name: `Player ${id}` }, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filtered = useMemo(() => {
+  async function adoptPlayer(hit: PlayerHit, fromStore = false) {
+    setPlayerBusy(true);
+    setPlayerHits([]);
+    setPlayerQuery("");
+    setPlayer(hit);
+    setRecords(null);
+    setPlazaRanks(null);
+    setRecordsState("loading");
+    setTierCapChoice(null);
+    setGroupTimeCache({});
+    groupTimeFlight.current = {};
+    setRecommendStatus(`Loading Tempus profile and finished maps for ${hit.name}.`);
+    setRecommendDetail("");
+    try {
+      if (!fromStore) await resolveAndSetPlayer(String(hit.id));
+      const [plaza, playerStats] = await Promise.all([
+        fetchRelayPlayerRecords(hit.id).catch(() => null),
+        getPlayerStats(hit.id) as Promise<PlayerStats>,
+      ]);
+      if (plaza) {
+        setRecords((plaza.records || []) as PlazaRecord[]);
+        if (plaza.maps?.length) setPlazaMaps(plaza.maps.map(relayMapToPlaza));
+        setPlazaRanks(plaza.ranks || null);
+        setRecordsState("ready");
+      } else {
+        setRecords(null);
+        setPlazaRanks(null);
+        setRecordsState("failed");
+      }
+      if (!playerStats?.class_rank_info) throw new Error("stats");
+      setStats(playerStats);
+      setPlayer({ id: hit.id, name: playerStats.player_info?.name || hit.name });
+      setRecommendOn(true);
+    } catch {
+      setRecommendStatus("The Tempus profile did not load.");
+      setRecordsState("failed");
+    } finally {
+      setPlayerBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const q = playerQuery.trim();
+    if (q.length < 2 || /^\d+$/.test(q) || /^7656119\d{10}$/.test(q)) {
+      setPlayerHits([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchPlayersAndMaps(q)
+        .then((data) => {
+          if (cancelled) return;
+          const players = ((data as { players?: PlayerHit[] }).players || [])
+            .filter((p) => p && typeof p.id === "number" && typeof p.name === "string")
+            .slice(0, 12);
+          setPlayerHits(players);
+        })
+        .catch(() => {
+          if (!cancelled) setPlayerHits([]);
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [playerQuery]);
+
+  async function onPlayerSubmit(e: FormEvent) {
+    e.preventDefault();
+    const q = playerQuery.trim();
+    if (!q) return;
+    setPlayerBusy(true);
+    try {
+      if (/^\d{1,8}$/.test(q) || /^7656119\d{10}$/.test(q)) {
+        const res = await resolveAndSetPlayer(q);
+        const name =
+          (res.stats as PlayerStats)?.player_info?.name || `Player ${res.id}`;
+        await adoptPlayer({ id: res.id, name });
+        return;
+      }
+      const data = (await searchPlayersAndMaps(q)) as { players?: PlayerHit[] };
+      const players = (data.players || []).filter(
+        (p) => p && typeof p.id === "number" && typeof p.name === "string",
+      );
+      if (!players.length) {
+        setPlayerHits([]);
+        setRecommendStatus("Tempus returned no players for that name.");
+        return;
+      }
+      const exact = players.filter((p) => p.name.toLowerCase() === q.toLowerCase());
+      if (exact.length === 1) {
+        await adoptPlayer(exact[0]);
+        return;
+      }
+      setPlayerHits(players.slice(0, 12));
+      setRecommendStatus("Choose the Tempus player.");
+    } catch {
+      setRecommendStatus("The Tempus player search did not respond.");
+    } finally {
+      setPlayerBusy(false);
+    }
+  }
+
+  const finishByMap = useMemo(() => {
+    const out: Record<string, PlazaRecord> = Object.create(null);
+    if (recordsState !== "ready" || !records) return out;
+    for (const row of records) {
+      if (!row || row.class !== jumpClass) continue;
+      if (row.type && row.type !== "map") continue;
+      if (!out[row.map]) out[row.map] = row;
+    }
+    return out;
+  }, [records, recordsState, jumpClass]);
+
+  const timeLeftFor = (row: PlazaRecord | undefined) => {
+    if (!row || typeof row.duration !== "number") return null;
+    const step = nextGroupStep(row.placement ?? null);
+    if (!step) return null;
+    const info = plazaByName[row.map];
+    const rank = cutoffRank(info, jumpClass, step.group);
+    if (!info || typeof info.id !== "number" || rank == null) return null;
+    const key = `${jumpClass}:${info.id}:${rank}`;
+    const cutoff = groupTimeCache[key];
+    if (typeof cutoff !== "number") return null;
+    const left = row.duration - cutoff;
+    return left > 0 ? left : null;
+  };
+
+  const improvements = useMemo((): ImprovementItem[] => {
+    if (recordsState !== "ready" || !records) return [];
+    const catalog: Record<string, CatalogMap> = Object.create(null);
+    for (const map of maps) catalog[map.name] = map;
+    const items: ImprovementItem[] = [];
+    const seen: Record<string, true> = Object.create(null);
+    for (const row of records) {
+      if (!row || seen[row.map] || !catalog[row.map] || finishByMap[row.map] !== row) continue;
+      const gain = groupPointGain(row);
+      const left = timeLeftFor(row);
+      if (!gain || left == null) continue;
+      seen[row.map] = true;
+      items.push({
+        map: catalog[row.map],
+        tier: Math.floor(Number(row.tier)) || 1,
+        gain: gain.gain,
+        timeLeft: left,
+        group: gain.group,
+        points: gain.points,
+        improve: true,
+      });
+    }
+    return items;
+    // timeLeftFor depends on groupTimeCache / plazaByName / jumpClass
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, recordsState, maps, finishByMap, groupTimeCache, plazaByName, jumpClass]);
+
+  const recommendResult = useMemo(() => {
+    if (!recommendOn || !player || !stats) return null;
+    const classId = jumpClass === "demoman" ? "4" : "3";
+    const classRank = stats.class_rank_info?.[classId] || {};
+    const completions = stats.pr_stats?.map?.count ?? null;
+    const plazaStanding = plazaRanks?.[jumpClass];
+    const rank =
+      typeof plazaStanding?.rank === "number"
+        ? plazaStanding.rank
+        : typeof classRank.rank === "number"
+          ? classRank.rank
+          : null;
+    const points =
+      typeof plazaStanding?.points === "number"
+        ? plazaStanding.points
+        : typeof classRank.points === "number"
+          ? classRank.points
+          : null;
+    const gap =
+      plazaStanding &&
+      typeof plazaStanding.points === "number" &&
+      typeof plazaStanding.next_points === "number"
+        ? plazaStanding.next_points - plazaStanding.points
+        : null;
+    const label = jumpClass === "demoman" ? "Demoman" : "Soldier";
+    const title = titleFromRank(rank).title;
+    const source = plazaStanding ? "Tempus Plaza" : "the Tempus profile";
+    const catalog = maps as CatalogMap[];
+
+    if (recordsState === "ready" && records && establishedTier(records, jumpClass) > 0) {
+      const selected = selectSuggestions(catalog, {
+        jumpClass,
+        goal,
+        records,
+        plazaMaps,
+        maxTier: tierCapChoice,
+        gap,
+        limit: 2000,
+        includeFinished: showFinished,
+        improvements,
+      });
+      return { kind: "rich" as const, selected, rank, points, title, label, gap, source };
+    }
+
+    const band = suggestBand(rank, completions, goal);
+    const finished = recordsState === "ready" ? finishedMapNames(records, jumpClass) : null;
+    const items = catalog
+      .filter((map) => {
+        if (!showFinished && finished?.[map.name]) return false;
+        const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
+        if (!tier) return false;
+        return tier >= band.min && tier <= band.max;
+      })
+      .sort((a, b) => {
+        const at = (jumpClass === "demoman" ? a.demTier : a.solTier) || 99;
+        const bt = (jumpClass === "demoman" ? b.demTier : b.solTier) || 99;
+        return at - bt || a.name.localeCompare(b.name);
+      })
+      .map((map) => ({
+        map,
+        tier: (jumpClass === "demoman" ? map.demTier : map.solTier) || 1,
+        finished: !!finished?.[map.name],
+      }));
+    return {
+      kind: "band" as const,
+      selected: {
+        established: 0,
+        cap: band.max >= 99 ? 10 : band.max,
+        items,
+      },
+      rank,
+      points,
+      title,
+      label,
+      gap,
+      source,
+      band,
+    };
+  }, [
+    recommendOn,
+    player,
+    stats,
+    jumpClass,
+    plazaRanks,
+    recordsState,
+    records,
+    maps,
+    plazaMaps,
+    goal,
+    tierCapChoice,
+    showFinished,
+    improvements,
+  ]);
+
+  const recommendNames = useMemo(() => {
+    if (!recommendOn) return null;
+    const names: Record<string, true> = Object.create(null);
+    if (!recommendResult) return names;
+    for (const item of recommendResult.selected.items) names[item.map.name] = true;
+    return names;
+  }, [recommendOn, recommendResult]);
+
+  const improveByMap = useMemo(() => {
+    const out: Record<string, { group: string; gain: number; timeLeft: number }> = Object.create(null);
+    if (!recommendResult || recommendResult.kind !== "rich") return out;
+    for (const item of recommendResult.selected.items) {
+      if (item.improve && item.timeLeft != null && item.gain != null) {
+        out[item.map.name] = { group: item.group, gain: item.gain, timeLeft: item.timeLeft };
+      }
+    }
+    return out;
+  }, [recommendResult]);
+
+  useEffect(() => {
+    if (!player || !recommendResult || !recommendOn) {
+      if (!recommendOn) {
+        setRecommendStatus("");
+        setRecommendDetail("");
+      }
+      return;
+    }
+    const { title, label, rank, points, selected, source } = recommendResult;
+    let sentence = title
+      ? `${player.name} is ${title}, ${label}`
+      : `${player.name} is ${label}`;
+    if (rank) sentence += ` rank ${rank.toLocaleString()}`;
+    if (points != null) sentence += ` with ${Math.round(points).toLocaleString()} points on ${source}`;
+    sentence += ".";
+    if (recommendResult.kind === "band") {
+      const band = recommendResult.band;
+      const tierText =
+        band.min === band.max
+          ? `tier ${band.min}`
+          : band.max >= 99
+            ? `tier ${band.min} and above`
+            : `tiers ${band.min}–${band.max}`;
+      sentence += ` Suggested ${tierText}.`;
+      setRecommendDetail(
+        `This tier band is a suggestion from class rank and completion count.${
+          recordsState === "ready"
+            ? showFinished
+              ? " Finished maps stay visible until you hide them."
+              : " Finished maps are hidden for this visit."
+            : recordsState === "loading"
+              ? " Finished maps from Tempus Plaza are still loading."
+              : " Tempus Plaza finished maps were unavailable, so a suggestion may already be completed."
+        }`,
+      );
+    } else {
+      const usual = usualGroup(records, jumpClass);
+      let detail = `Finished ${label} maps put the comfortable tier at ${selected.established}${
+        usual ? `, and the usual group is ${usual}` : ""
+      }. Suggestions stay at tier ${selected.cap} and below.`;
+      if (goal === "points") {
+        detail += " Point values use the Tempus Plaza calculator for the usual group on that tier.";
+        if (recommendResult.gap != null && recommendResult.gap > 0) {
+          detail += ` About ${Math.round(recommendResult.gap).toLocaleString()} points remain to the next Plaza rank step.`;
+        }
+      }
+      detail += showFinished
+        ? " Finished maps stay visible until you hide them."
+        : " Finished maps are hidden for this visit.";
+      setRecommendDetail(detail);
+    }
+    setRecommendStatus(sentence);
+  }, [player, recommendResult, recommendOn, records, jumpClass, recordsState, showFinished, goal]);
+
+  function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
-    return maps.filter((m) => {
-      if (q && !m.name.toLowerCase().includes(q) && !(m.authors || "").toLowerCase().includes(q)) {
-        return false;
+    if (q && !m.name.toLowerCase().includes(q) && !(m.authors || "").toLowerCase().includes(q)) {
+      return false;
+    }
+    if (!matchesTier(m.solTier, solTiers)) return false;
+    if (!matchesTier(m.demTier, demTiers)) return false;
+    if (!matchesRating(m.solRating, solRatings)) return false;
+    if (!matchesRating(m.demRating, demRatings)) return false;
+    if (wantSol && !(m.solTier != null && m.solTier > 0)) return false;
+    if (wantDemo && !(m.demTier != null && m.demTier > 0)) return false;
+    if (recommendNames && !recommendNames[m.name]) return false;
+    if (includeTags && plazaTags.length) {
+      const have = new Set(m.tags.map((t) => t.toLowerCase()));
+      if (!plazaTags.every((t) => have.has(t.toLowerCase()))) return false;
+    }
+    return true;
+  }
+
+  const filtered = useMemo(() => {
+    return maps.filter((m) => matchesBaseFilters(m, true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    maps,
+    query,
+    solTiers,
+    demTiers,
+    solRatings,
+    demRatings,
+    wantSol,
+    wantDemo,
+    plazaTags,
+    recommendNames,
+  ]);
+
+  const tagCounts = useMemo(() => {
+    const base = maps.filter((m) => matchesBaseFilters(m, false));
+    const counts: Record<string, number> = Object.create(null);
+    for (const tag of ALL_PLAZA_TAGS) counts[tag] = 0;
+    for (const m of base) {
+      const seen: Record<string, true> = Object.create(null);
+      for (const tag of m.tags) {
+        if (seen[tag]) continue;
+        seen[tag] = true;
+        if (tag in counts) counts[tag] += 1;
       }
-      if (!matchesTier(m.solTier, solTiers)) return false;
-      if (!matchesTier(m.demTier, demTiers)) return false;
-      if (!matchesRating(m.solRating, solRatings)) return false;
-      if (!matchesRating(m.demRating, demRatings)) return false;
-      if (wantSol && !(m.solTier != null && m.solTier > 0)) return false;
-      if (wantDemo && !(m.demTier != null && m.demTier > 0)) return false;
-      if (plazaTags.length) {
-        const have = new Set(m.tags.map((t) => t.toLowerCase()));
-        if (!plazaTags.every((t) => have.has(t.toLowerCase()))) return false;
-      }
-      return true;
-    });
-  }, [maps, query, solTiers, demTiers, solRatings, demRatings, wantSol, wantDemo, plazaTags]);
+    }
+    return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    maps,
+    query,
+    solTiers,
+    demTiers,
+    solRatings,
+    demRatings,
+    wantSol,
+    wantDemo,
+    recommendNames,
+  ]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -209,7 +651,7 @@ export function MapsGallery() {
 
   useEffect(() => {
     setPage(0);
-  }, [query, solTiers, demTiers, solRatings, demRatings, wantSol, wantDemo, plazaTags]);
+  }, [query, solTiers, demTiers, solRatings, demRatings, wantSol, wantDemo, plazaTags, recommendNames, goal]);
 
   useEffect(() => {
     let cancelled = false;
@@ -226,9 +668,83 @@ export function MapsGallery() {
     return () => {
       cancelled = true;
     };
-    // Intentionally only re-run when the visible page set changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageItems]);
+
+  // Lazy-fetch Plaza group cutoff times for finished maps (prefer current page).
+  useEffect(() => {
+    if (recordsState !== "ready" || !records?.length) return;
+    const preferred = new Set(pageItems.map((m) => m.name));
+    const cuts: Array<{ id: number; rank: number; key: string; gain: number; preferred: boolean }> = [];
+    const seen: Record<string, true> = Object.create(null);
+
+    for (const row of records) {
+      if (!row || finishByMap[row.map] !== row) continue;
+      const step = nextGroupStep(row.placement ?? null);
+      const info = plazaByName[row.map];
+      if (!step || typeof row.duration !== "number") continue;
+      const rank = cutoffRank(info, jumpClass, step.group);
+      if (!info || typeof info.id !== "number" || rank == null) continue;
+      const key = `${jumpClass}:${info.id}:${rank}`;
+      if (seen[key] || key in groupTimeCache || groupTimeFlight.current[key]) continue;
+      seen[key] = true;
+      const gain = groupPointGain(row);
+      cuts.push({
+        id: info.id,
+        rank,
+        key,
+        gain: gain ? gain.gain : 0,
+        preferred: preferred.has(row.map),
+      });
+    }
+    cuts.sort((a, b) => {
+      if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
+      return b.gain - a.gain;
+    });
+    const batch = cuts.slice(0, 40);
+    if (!batch.length) return;
+
+    for (const cut of batch) groupTimeFlight.current[cut.key] = true;
+    const requested = jumpClass;
+    let cancelled = false;
+    fetchRelayGroupTimes(
+      requested,
+      batch.map((c) => ({ id: c.id, rank: c.rank })),
+    )
+      .then((times) => {
+        if (cancelled) return;
+        setGroupTimeCache((prev) => {
+          const next = { ...prev };
+          const found: Record<string, true> = Object.create(null);
+          for (const row of times) {
+            const key = `${requested}:${row.id}:${row.rank}`;
+            next[key] = row.duration;
+            found[key] = true;
+          }
+          for (const cut of batch) {
+            delete groupTimeFlight.current[cut.key];
+            if (!found[cut.key] && !(cut.key in next)) next[cut.key] = false;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGroupTimeCache((prev) => {
+          const next = { ...prev };
+          for (const cut of batch) {
+            delete groupTimeFlight.current[cut.key];
+            if (!(cut.key in next)) next[cut.key] = false;
+          }
+          return next;
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageItems, records, recordsState, jumpClass, plazaByName, finishByMap]);
 
   function clearFilters() {
     setQuery("");
@@ -249,15 +765,150 @@ export function MapsGallery() {
     setSelected(pick.name);
   }
 
+  function cardNote(map: MapRow): string {
+    const improve = improveByMap[map.name];
+    if (improve) {
+      const left = formatTimeLeft(improve.timeLeft);
+      return `${left ? `${left} to ${improve.group}` : improve.group} · +${formatSuggestPoints(improve.gain)} pts`;
+    }
+    const row = finishByMap[map.name];
+    if (!row) return "";
+    const parts = ["Finished"];
+    const group = row.group || groupName(row.placement ?? null);
+    if (group) parts.push(group);
+    if (typeof row.points === "number") parts.push(`${formatSuggestPoints(row.points)} pts`);
+    const step = nextGroupStep(row.placement ?? null);
+    const left = timeLeftFor(row);
+    const label = left != null ? formatTimeLeft(left) : "";
+    if (step && label) parts.push(`${label} to ${step.group}`);
+    return parts.join(" · ");
+  }
+
   const selectedRow = maps.find((m) => m.name === selected) || null;
+  const established = recommendResult?.selected.established || 0;
 
   return (
     <div className="maps-gallery surface-dense">
-      {suggestNote && (
-        <p className="maps-suggest muted" style={{ marginTop: 0 }}>
-          {suggestNote}
+      <div className="panel maps-recommend-bar" style={{ marginBottom: "1rem" }}>
+        <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+          <strong>Recommend</strong>
+          <div className="seg">
+            <button
+              type="button"
+              className={`seg-btn${recommendOn ? " active" : ""}`}
+              onClick={() => setRecommendOn(true)}
+              disabled={!player}
+            >
+              On
+            </button>
+            <button
+              type="button"
+              className={`seg-btn${!recommendOn ? " active" : ""}`}
+              onClick={() => setRecommendOn(false)}
+            >
+              Off
+            </button>
+          </div>
+        </div>
+
+        <form className="toolbar" onSubmit={onPlayerSubmit} style={{ position: "relative", marginTop: "0.65rem" }}>
+          <input
+            value={playerQuery}
+            onChange={(e) => setPlayerQuery(e.target.value)}
+            placeholder={player ? `Player: ${player.name} (#${player.id}) — search to switch` : "Tempus player name, ID, or Steam64"}
+            aria-label="Recommend player search"
+            style={{ flex: 1, minWidth: 200 }}
+            autoComplete="off"
+          />
+          <button type="submit" className="btn btn-cta" disabled={playerBusy}>
+            {playerBusy ? "…" : "Lookup"}
+          </button>
+          {playerHits.length > 0 && (
+            <ul className="profile-suggest-list" role="listbox" aria-label="Tempus player matches">
+              {playerHits.map((hit) => (
+                <li key={hit.id}>
+                  <button
+                    type="button"
+                    className="profile-suggest-item"
+                    onClick={() => void adoptPlayer(hit)}
+                  >
+                    <strong>{hit.name}</strong>
+                    <span className="muted">#{hit.id}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </form>
+
+        {player && (
+          <div className="seg" style={{ marginTop: "0.55rem" }}>
+            {(
+              [
+                ["practice", "Practice"],
+                ["improve", "Step up"],
+                ["points", "Points"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`seg-btn${goal === id ? " active" : ""}`}
+                onClick={() => {
+                  setGoal(id);
+                  setRecommendOn(true);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`seg-btn${showFinished ? " active" : ""}`}
+              onClick={() => setShowFinished((v) => !v)}
+            >
+              {showFinished ? "Showing finished" : "Hide finished"}
+            </button>
+          </div>
+        )}
+
+        {recommendOn && recommendResult?.kind === "rich" && established > 0 && (
+          <div className="toolbar" style={{ marginTop: "0.55rem" }}>
+            <span className="muted" style={{ fontSize: "0.85rem" }}>
+              Tier cap
+            </span>
+            <button
+              type="button"
+              className={`filter-btn${tierCapChoice == null ? " active" : ""}`}
+              onClick={() => setTierCapChoice(null)}
+            >
+              Auto
+            </button>
+            {Array.from({ length: Math.min(10, established + 2) }, (_, i) => i + 1).map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                className={`filter-btn${tierCapChoice === tier ? " active" : ""}`}
+                onClick={() => setTierCapChoice(tier)}
+              >
+                T{tier}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {recommendStatus && (
+          <p style={{ margin: "0.65rem 0 0", fontSize: "0.92rem" }}>{recommendStatus}</p>
+        )}
+        {recommendDetail && (
+          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+            {recommendDetail}
+          </p>
+        )}
+        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
+          Recommend class follows Intended Class (Sol-only → Soldier, Demo-only → Demoman; otherwise Soldier).
         </p>
-      )}
+      </div>
 
       <div className="maps-filter-section panel">
         <div className="maps-filter-row maps-filter-tiers">
@@ -405,8 +1056,9 @@ export function MapsGallery() {
         {pageItems.map((m) => {
           const url = bg[m.name];
           const style = url
-            ? ({ ["--map-bg" as string]: `url("${url}")` } as React.CSSProperties)
+            ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
             : undefined;
+          const note = cardNote(m);
           return (
             <button
               key={m.name}
@@ -422,6 +1074,7 @@ export function MapsGallery() {
                   <span className="text-sol">S T{m.solTier ?? "—"} R{m.solRating ?? "—"}</span>
                   <span className="text-demo">D T{m.demTier ?? "—"} R{m.demRating ?? "—"}</span>
                 </span>
+                {note && <span className="plaza-map-note muted">{note}</span>}
               </span>
             </button>
           );
@@ -452,6 +1105,10 @@ export function MapsGallery() {
         </div>
       )}
 
+      {!busy && !filtered.length && (
+        <p className="muted">{recommendOn ? "No maps match this recommendation and filters." : "No maps match these filters."}</p>
+      )}
+
       {selectedRow && (
         <div className="panel" style={{ marginTop: "1rem" }}>
           <h3 style={{ marginTop: 0 }}>{selectedRow.name}</h3>
@@ -459,6 +1116,9 @@ export function MapsGallery() {
             {selectedRow.authors}
             {selectedRow.tags.length ? ` · ${selectedRow.tags.join(", ")}` : ""}
           </p>
+          {cardNote(selectedRow) && (
+            <p style={{ marginTop: 0, fontSize: "0.9rem" }}>{cardNote(selectedRow)}</p>
+          )}
           <div className="toolbar">
             <a
               className="btn btn-cta"
@@ -483,6 +1143,7 @@ export function MapsGallery() {
       <MapTagFilterModal
         open={tagModal}
         plazaTags={plazaTags}
+        tagCounts={tagCounts}
         onChangePlaza={setPlazaTags}
         onClose={() => setTagModal(false)}
       />

@@ -57,6 +57,14 @@ export type RelayMap = {
   soldier_rating?: number | null;
   demoman_rating?: number | null;
   tags?: Array<{ name: string; class?: string }>;
+  soldier_g1?: number | null;
+  soldier_g2?: number | null;
+  soldier_g3?: number | null;
+  soldier_g4?: number | null;
+  demoman_g1?: number | null;
+  demoman_g2?: number | null;
+  demoman_g3?: number | null;
+  demoman_g4?: number | null;
 };
 
 export async function fetchRelayMaps(): Promise<RelayMap[]> {
@@ -87,6 +95,8 @@ export type RelayPlayerRecords = {
     rating?: number | null;
     placement?: number | null;
     points?: number | null;
+    duration?: number | null;
+    group?: string | null;
   }>;
   maps?: RelayMap[];
   ranks?: {
@@ -99,4 +109,21 @@ export async function fetchRelayPlayerRecords(playerId: number | string): Promis
   const id = String(playerId);
   if (!/^[1-9][0-9]{0,9}$/.test(id)) throw new Error("relay");
   return postRelay<RelayPlayerRecords>("/player-records", { id: Number(id) });
+}
+
+export type GroupTimeCut = { id: number; rank: number };
+export type GroupTimeRow = { id: number; rank: number; duration: number };
+
+/** Fetch Plaza cutoff durations for G-group climbs (max 40 cuts). */
+export async function fetchRelayGroupTimes(
+  jumpClass: "soldier" | "demoman",
+  cuts: GroupTimeCut[],
+): Promise<GroupTimeRow[]> {
+  if ((jumpClass !== "soldier" && jumpClass !== "demoman") || !cuts.length) return [];
+  const data = await postRelay<{ times?: GroupTimeRow[] }>(
+    "/group-times",
+    { class: jumpClass, cuts: cuts.slice(0, 40) },
+    20000,
+  );
+  return Array.isArray(data.times) ? data.times : [];
 }
