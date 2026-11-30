@@ -1,0 +1,5 @@
+{
+  "name": "explore-workspace",
+  "description": "Explore JumpHUB with allow-listed Cline tools (run_commands + read_files).",
+  "version": "1.0.0"
+}

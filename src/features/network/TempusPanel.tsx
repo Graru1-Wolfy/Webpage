@@ -1,0 +1,243 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  getRanks,
+  getServers,
+  livePlayerCount,
+  parseServerKind,
+  steamConnect,
+  type TempusServer,
+} from "../../lib/tempusClient";
+import { MapsGallery } from "./MapsGallery";
+import { titleFromRank } from "../../lib/rankTitles";
+
+type Tab = "servers" | "maps" | "ranks";
+
+function serverName(s: TempusServer) {
+  return s.server_info?.name || s.name || s.title || s.shortname || "Server";
+}
+
+function serverMap(s: TempusServer) {
+  return s.game_info?.currentMap || s.current_map || s.map || "—";
+}
+
+function players(s: TempusServer) {
+  const n = s.game_info?.playerCount ?? s.player_count ?? 0;
+  const max = s.game_info?.maxPlayers ?? s.max_players;
+  return max != null ? `${n}/${max}` : String(n);
+}
+
+export function TempusPanel() {
+  const [tab, setTab] = useState<Tab>("servers");
+  const [servers, setServers] = useState<TempusServer[]>([]);
+  const [ranks, setRanks] = useState<Array<{ rank?: number; name?: string; points?: number; id?: number }>>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("all");
+  const [populatedOnly, setPopulatedOnly] = useState(false);
+  const [rankBoard, setRankBoard] = useState<3 | 4 | "overall">(3);
+
+  async function loadServers() {
+    setBusy(true);
+    setError(null);
+    try {
+      setServers(await getServers());
+    } catch {
+      setError("Could not reach Tempus servers API. Try again or open tempus2.xyz.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadRanks(board = rankBoard) {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = (await getRanks(board, 0)) as {
+        players?: Array<{ rank?: number; name?: string; points?: number; id?: number }>;
+        rankinfo?: Array<{ rank?: number; name?: string; points?: number; id?: number }>;
+      };
+      setRanks(data.players || data.rankinfo || []);
+    } catch {
+      setError("Could not load ranks.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (tab === "servers") loadServers();
+    if (tab === "ranks") loadRanks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, rankBoard]);
+
+  const filteredServers = useMemo(() => {
+    const q = query.toLowerCase();
+    return servers
+      .filter((s) => s.game_info && !s.server_info?.hidden)
+      .filter((s) => {
+        const name = serverName(s).toLowerCase();
+        const map = serverMap(s).toLowerCase();
+        if (q && !name.includes(q) && !map.includes(q)) return false;
+        const k = parseServerKind(serverName(s));
+        if (kind !== "all" && k !== kind) return false;
+        if (populatedOnly) {
+          const n = Number(s.game_info?.playerCount ?? s.player_count ?? 0);
+          if (n <= 0) return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          Number(b.game_info?.playerCount ?? 0) - Number(a.game_info?.playerCount ?? 0),
+      );
+  }, [servers, query, kind, populatedOnly]);
+
+  return (
+    <div className="surface-dense">
+      <div className="seg" role="tablist">
+        {(["servers", "maps", "ranks"] as Tab[]).map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={`seg-btn${tab === t ? " active" : ""}`}
+            onClick={() => setTab(t)}
+          >
+            {t[0].toUpperCase() + t.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      {error && tab !== "maps" && <p className="error-box">{error}</p>}
+      {busy && tab !== "maps" && <p className="muted">Loading…</p>}
+
+      {tab === "servers" && (
+        <>
+          <div className="toolbar">
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter servers / maps"
+            />
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="all">All kinds</option>
+              <option value="beginner">Beginner</option>
+              <option value="rank">Rank</option>
+              <option value="open">Open</option>
+            </select>
+            <label className="chip">
+              <input
+                type="checkbox"
+                checked={populatedOnly}
+                onChange={(e) => setPopulatedOnly(e.target.checked)}
+              />{" "}
+              Populated
+            </label>
+            <button type="button" className="btn" onClick={loadServers}>
+              Refresh
+            </button>
+            <span className="muted">
+              {filteredServers.length} servers · {livePlayerCount(filteredServers)} players
+            </span>
+          </div>
+          <div className="panel" style={{ overflowX: "auto" }}>
+            <table className="dense-table">
+              <thead>
+                <tr>
+                  <th>Server</th>
+                  <th>Kind</th>
+                  <th>Map</th>
+                  <th>Players</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {filteredServers.map((s, i) => {
+                  const k = parseServerKind(serverName(s));
+                  const connect = steamConnect(s);
+                  return (
+                    <tr key={String(s.id ?? i)}>
+                      <td>{serverName(s)}</td>
+                      <td className={`kind-${k}`}>{k}</td>
+                      <td>{serverMap(s)}</td>
+                      <td>{players(s)}</td>
+                      <td>
+                        {connect && (
+                          <a className="btn btn-cta" href={connect}>
+                            Join
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {tab === "maps" && <MapsGallery />}
+
+      {tab === "ranks" && (
+        <>
+          <div className="seg">
+            {(
+              [
+                [3, "Soldier"],
+                [4, "Demo"],
+                ["overall", "Overall"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={String(id)}
+                type="button"
+                className={`seg-btn${rankBoard === id ? " active" : ""}`}
+                onClick={() => setRankBoard(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="panel" style={{ overflowX: "auto" }}>
+            <table className="dense-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Title</th>
+                  <th>Player</th>
+                  <th>Points</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ranks.map((p, i) => {
+                  const title = titleFromRank(p.rank ?? i + 1).title;
+                  return (
+                    <tr key={p.id ?? i}>
+                      <td>{p.rank ?? i + 1}</td>
+                      <td className="muted">{title}</td>
+                      <td>
+                        {p.id != null ? (
+                          <a
+                            href={`https://tempus2.xyz/players/${p.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {p.name || p.id}
+                          </a>
+                        ) : (
+                          p.name
+                        )}
+                      </td>
+                      <td>{p.points != null ? Math.round(Number(p.points)).toLocaleString() : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

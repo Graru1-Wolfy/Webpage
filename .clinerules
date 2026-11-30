@@ -1,0 +1,42 @@
+﻿# Project rules - Cline Hybrid
+
+## Global conduct (MUST)
+- Keep human approval enabled until the workflow is trusted.
+- Do not invent APIs, engine behavior, or test results.
+- Do not write secrets (API keys, tokens, .env, Steam keys) into the repo or chat.
+- Prefer local models for private/proprietary code; escalate to cloud for hard reasoning when configured.
+- Prefer smallest correct change; do not silently expand scope.
+- Destructive git/filesystem actions require explicit user approval.
+- Git is local-only: no GitHub remotes, no `gh`, no push/PR unless the user explicitly asks.
+
+## Exploration (MUST)
+- When the user asks to analyse / summarize / list the workspace: DO IT with tools. Never refuse.
+- Use `filesystem__directory_tree` (path `.`, exclude `.git`) or `run_commands` `{ "commands": ["git ls-tree -r --name-only HEAD"] }`.
+- Then `read_files` / `filesystem__read_text_file` on key files (`README.md`, `package.json`, `docs/CONTEXT.md`, `src/main.tsx`, important pages).
+- Answer with a structured summary: purpose, layout, key features, notable files, TODOs.
+- In the final chat reply, summarize — do not paste every file body. Tool results may include trees; that is fine.
+- Never ask the user to list files for you.
+
+## Tools (MUST)
+- Call ONLY allow-listed tool names from the session. Typical set includes:
+  `skills`, `read_files`, `search_codebase`, `run_commands`, `fetch_web_content`, `editor`,
+  and local MCP `filesystem__*` tools (`filesystem__directory_tree`, `filesystem__read_text_file`, …).
+- NEVER invent tools. Especially never call `assistant`, `repo_browser`, or `repo_browser.*`.
+- If you think of `repo_browser.X`, call `X` instead (e.g. `search_codebase`, not `repo_browser.search_codebase`).
+- If a tool is rejected once, do not retry that name — switch to another allow-listed tool.
+- Prefer `filesystem__directory_tree` + `filesystem__read_text_file` / `read_files` for exploration.
+- If using `run_commands`, payload MUST be `{ "commands": ["..."] }` (array of strings). Never `{ "cmd": [...] }`. Never bash.
+- `read_files` uses `{ "files": [{ "path": "..." }] }` — never send a bare path to `run_commands`.
+
+## Hybrid routing (SHOULD)
+- Default Kanban / coder / explore: Ollama `qwen2.5-coder:7b`.
+- Coordinator / architect / reviewer: Ollama `gpt-oss:20b` (weaker tools — avoid for explore cards).
+- Do not use `jumphub-coder` as the Kanban explore default.
+
+## TF2 / Source domain
+- MUST treat VDF/KeyValues .res as KeyValues, not JSON. Preserve brace balance.
+- SHOULD prefer thin #base overlays; first #base wins on conflicting keys.
+- HUD: hudlayout = macro moves; resource/ui = micro internals; scheme = colors/fonts/borders.
+- MUST NOT edit binary formats (VTF/BSP/MDL/VPK) as text.
+- MUST NOT invent VGUI or SafeMode control trees; follow project gates/validators when present.
+- SHOULD verify entity/FGD/Hammer++ behavior against `.cline/skills/source-engine-tf2/knowledge` when available.

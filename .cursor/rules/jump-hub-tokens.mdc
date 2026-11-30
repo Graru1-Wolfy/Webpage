@@ -1,0 +1,67 @@
+---
+description: Jump HUB color, type, and spacing token usage
+globs: "index.html,src/styles/**,src/**/*.{tsx,ts,css}"
+alwaysApply: false
+---
+
+# Jump HUB — Tokens (use existing `:root`)
+
+All values live in `src/styles/tokens.css` `:root`. New UI must reference these; add a token first if something is reusable.
+
+## Surfaces & text
+
+| Token | Use |
+|-------|-----|
+| `--bg` / `--bg-elev` / `--bg-panel` | Page, elevated rows, panels |
+| `--line` | Borders, dividers |
+| `--text` / `--muted` | Body vs secondary |
+
+## Accents — when to use which
+
+| Family | Tokens | Use for |
+|--------|--------|---------|
+| **Brand / CTA** | `--accent`, `--accent-soft`, `--accent-glow`, `--cta*` | Nav active, primary buttons, generic selected chips, focus rings |
+| **Sol** | `--sol`, `--sol-soft`, `--sol-dim` + `.text-sol` / `.accent-sol` | Soldier ranks, Sol T·R, Sol seg active |
+| **Demo** | `--demo`, `--demo-soft`, `--demo-dim` + `.text-demo` / `.accent-demo` | Demoman ranks, Demo T·R, Demo seg active |
+| **Overall** | `--overall`, `--overall-soft` + `.text-overall` / `.accent-overall` | Combined / mixed boards |
+| **Status** | `--ok` / `--warn` / `--danger` (+ soft) | Live, success, warnings, errors — **not** class identity |
+| **Kind** | `--kind-beginner` / `--kind-rank` / `--kind-open` | Server type pills only |
+
+```css
+/* ❌ BAD — one-off purple for “selected” */
+.selected { color: #8b5cf6; }
+
+/* ✅ GOOD — brand or class token */
+.selected { color: var(--accent); background: var(--accent-soft); }
+.seg-btn[data-board="3"].active { color: var(--sol); background: var(--sol-soft); }
+```
+
+## Typography (four roles)
+
+Loaded webfonts: **Syne**, **DM Sans**, **Source Sans 3**. Inputs/info use a system stack (no extra download).
+
+| Role | Token(s) | Family | Wire to |
+|------|----------|--------|---------|
+| **Titles** | `--font-title` (alias `--display`) | **Syne** | `h1` / `h2`, `.brand`, `.hero-brand`, `.hero-line`, major map/panel titles via `--display` |
+| **Subtitles** | `--font-subtitle` | **DM Sans** | `h3`, section leads, `.hero-sub`, `.tools-sub`, CFG section heads |
+| **Input / info** | `--font-input` / `--font-info` | **system-ui** stack | `input` / `select` / `textarea` / `.btn`, `.muted`, labels, meta, captions |
+| **Body** | `--font-body` (alias `--font`) | **Source Sans 3** | `body`, paragraphs, general chrome |
+
+```css
+/* ❌ BAD — hardcode a face outside the role map */
+h3 { font-family: Syne, sans-serif; }
+
+/* ✅ GOOD */
+h3 { font-family: var(--font-subtitle); }
+.brand { font-family: var(--font-title); }
+```
+
+- Hierarchy: titles (Syne) > subtitles (DM Sans) > body (Source Sans 3) > info/muted (system-ui)
+- Dense tables: `font-variant-numeric: tabular-nums` where ranks/times align
+- CodeMirror editor content may keep a monospace stack; hint/meta copy uses `--font-info`
+
+## Spacing
+
+- Dense: `--space-dense-xs|sm|md`, `--pad-dense-cell`, `--pad-dense-chip`, `--line-height-dense`
+- Airy: `--space-airy-sm|md|lg`, `--pad-airy-section`, `--line-height-airy`
+- Radius / elevation: `--radius` (10px), `--shadow`; prefer 8px on small controls (buttons, segs) to match existing

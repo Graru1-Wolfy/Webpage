@@ -1,0 +1,54 @@
+"","Map.cfg (for offline jumping)","","Performance/clutter",""
+"","sv_cheats 1
+sv_password xdd
+
+mp_waitingforplayers_cancel 1
+tf_player_movement_restart_freeze 0
+mp_disable_respawn_times 1
+mp_respawnwavetime 0
+mp_disable_autokick 1
+mp_idledealmethod 0
+
+mp_teams_unbalance_limit 0
+net_maxfilesize 200
+
+tf_avoidteammates_pushaway 1
+tf_weapon_criticals 0
+
+alias regen ""impulse 101; wait 1; regen""; regen","","r_drawstaticprops 0",""
+"","","","r_renderoverlayfragment 1 //Removes overlays (pictures)",""
+"","","","r_drawtranslucentrenderables 0",""
+"","","","r_cleardecals permanent //Removes sprays",""
+"","","","Turnbind speed",""
+"","","","cl_yawspeed 5000",""
+"","","","Collisionbox for holes",""
+"","","","cl_view
+cl_ent_bbox 2
+r_drawothermodels 1
+cl_first_person_uses_world_model 1",""
+"","","",""," con_filter_enable 1"
+"","","","Remove console spam",""
+"","","","con_filter_enable 1;
+con_filter_text_out null.mp3",""
+"","bind key ""exec mapcfg""","","",""
+"","Tempus specific","","",""
+"","sm_jumpqol fakedelay 0 (-1 is disable)","","",""
+"","sm_speedocustom (0-255, 0-255, 0-255) for colour, or:
+sm_speedoblue, sm_speedogreen (etc), sm_speedorainbow","","",""
+"Usage: sm_speedo_xoff <0.0 - 1.0 or -1.0> (for perfect center use special number -1.0, default: 0.4555)","","","",""
+"","sm_speedo_xoff
+Usage: sm_speedo_xoff <0.0 - 1.0 or -1.0>
+(for perfect center use special number -1.0, default: 0.4555)
+sm_speedo_yoff
+Usage: sm_speedo_yoff <0.0 - 1.0 or -1.0>
+(for perfect center use special number -1.0, default: 0.67)","","",""
+"","/setcp <rank> or <index> <duration>
+(sets checkpoint times to <rank> or custom <duration>","","",""
+"","Showtrigers:","","/sregen : Toggle, or pass a value to set state",""
+"","Tempus | teleport = 1","","/sregen_xoff <float>: Set x offset of display",""
+"","Tempus | regenerate = 2","","/sregen_yoff <float>: Set y offset of display",""
+"","Tempus | push = 4","","/sregen_bars <int>: Set number of characters to use for the progress bar",""
+"","Tempus | catapult = 8","","/sregencustom1 <int int int>: Set custom color for waiting time",""
+"","Tempus | nogrenade = 16","","/sregencustom2 <int int int>: Set custom color for regen ready time",""
+"","Tempus | multiple = 32","","",""
+"","Tempus | clip_vphysics = 64","","",""

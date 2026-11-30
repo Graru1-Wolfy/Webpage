@@ -1,0 +1,28 @@
+﻿{
+    "project":  "D:\\_TOOLS_\\CURSOR_DISP\\JumpHUB",
+    "skills":  [
+                   "custom-domain-sample",
+                   "language-and-domain-syntax",
+                   "minecraft-modding",
+                   "source-engine-tf2",
+                   "typed-languages"
+               ],
+    "agents":  [
+                   "coordinator",
+                   "architect",
+                   "coder",
+                   "researcher",
+                   "reviewer",
+                   "tester",
+                   "documentation"
+               ],
+    "policyVersion":  "2.1.0",
+    "hybridAppliedAt":  "2026-08-11T01:18:10.8287154+02:00",
+    "teamName":  "cline-hybrid",
+    "models":  {
+                   "inferenceMode":  "cpu-ram",
+                   "localFast":  "qwen2.5-coder:7b",
+                   "cloudPreferred":  "anthropic/claude-sonnet-4",
+                   "localCoder":  "gpt-oss:20b"
+               }
+}

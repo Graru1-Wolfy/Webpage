@@ -1,99 +1,26 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>TF2 Hub</title>
-    <meta name="description" content="A hub for Team Fortress 2 jump maps, records, ranks, and Tempus and Jump Academy servers.">
-    <meta id="theme-color" name="theme-color" content="#14121c">
-    <script>
-      var theme = "dark";
-      try {
-        var savedTheme = localStorage.getItem("tf2-theme");
-        if (savedTheme === "light" || savedTheme === "dark") theme = savedTheme;
-        else if (window.matchMedia("(prefers-color-scheme: light)").matches) theme = "light";
-      } catch (error) {
-        /* Keep the default dark theme when storage is unavailable. */
-      }
-      document.documentElement.dataset.theme = theme;
-      document.getElementById("theme-color").setAttribute("content", theme === "dark" ? "#14121c" : "#F4F2FA");
-    </script>
-    <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/styles.css">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="application-name" content="Jump HUB" />
+    <meta name="color-scheme" content="dark" />
+    <title>Jump HUB — TF2 Rocket & Demo Jump</title>
+    <meta
+      name="description"
+      content="Jump HUB — unofficial Tempus, Jump Academy, Jump Fortress hub with bounce tools, CFG editor, learn tracks, and map recommendations for TF2 jump."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Syne:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap header-inner">
-        <a class="logo" href="index.html">
-          <span class="logo-mark" aria-hidden="true"></span>
-          TF2 Hub
-        </a>
-        <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav class="site-nav" id="site-nav" aria-label="Pages">
-          <a href="index.html" aria-current="page">Home</a>
-          <a href="maps.html">Maps</a>
-          <a href="records.html">Records</a>
-          <a href="ranks.html">Ranks</a>
-          <a href="servers.html">Servers</a>
-          <a href="encyclopedia.html">Encyclopedia</a>
-          <a href="links.html">Links</a>
-        </nav>
-        <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="true">Dark theme</button>
-      </div>
-    </header>
-    <main id="main" class="wrap preview-section">
-      <p class="kicker">Team Fortress 2 jumping</p>
-      <h1>TF2 Hub</h1>
-      <p class="lede">Pick a page. Maps, records, ranks, and servers each open on their own, instead of scrolling one long page.</p>
-      <div class="hub-grid">
-        <a class="hub-card" href="maps.html">
-          <h2>Maps</h2>
-          <p>Find a map to play next. Switch between a grid, a list, and a table, and ask for suggestions from a Tempus profile.</p>
-        </a>
-        <a class="hub-card" href="records.html">
-          <h2>Records</h2>
-          <p>Recent map, course, bonus, and trick records, plus top times, from the Tempus activity feed.</p>
-        </a>
-        <a class="hub-card" href="ranks.html">
-          <h2>Ranks</h2>
-          <p>The top 50 Tempus players overall, and for Soldier and Demoman.</p>
-        </a>
-        <a class="hub-card" href="servers.html">
-          <h2>Jump servers</h2>
-          <p>Tempus and Jump Academy listed apart. Rank limits stay on Tempus. Password servers sit at the bottom.</p>
-        </a>
-        <a class="hub-card" href="encyclopedia.html">
-          <h2>Encyclopedia</h2>
-          <p>Jump websites and Discord servers collected by ShadowOfLight.</p>
-        </a>
-        <a class="hub-card" href="links.html">
-          <h2>Links</h2>
-          <p>Valve’s pages for the game, and the Tempus server files linked from this hub.</p>
-        </a>
-      </div>
-    </main>
-    <footer class="site-footer">
-      <div class="wrap footer-inner">
-        <div>
-          <p class="logo">TF2 Hub</p>
-          <p class="muted">Unofficial fan page. Team Fortress 2 is a trademark of Valve Corporation. This site is not affiliated with or endorsed by Valve.</p>
-        </div>
-        <div>
-          <p class="footer-label">Pages</p>
-          <a href="maps.html">Maps</a>
-          <a href="servers.html">Servers</a>
-          <a href="encyclopedia.html">Encyclopedia</a>
-        </div>
-        <div>
-          <p class="footer-label">Repository</p>
-          <a href="https://github.com/Graru1-Wolfy/Webpage">Graru1-Wolfy/Webpage</a>
-        </div>
-      </div>
-    </footer>
-    <script src="js/common.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,525 @@
+:root {
+  --header-h: 36px;
+  --cfg-statusbar-h: 22px;
+}
+
+html,
+body {
+  height: 100%;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+/* Hub fills the viewport; #root must not reserve a second full-height band below it. */
+#hub-root {
+  height: 100%;
+  max-height: 100dvh;
+  min-height: 0;
+}
+
+#hub-root[hidden] {
+  display: none !important;
+}
+
+#root {
+  height: 0;
+  max-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* CFG mounts in #root — only expand when the CFG route is open */
+body.cfg-open #root {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  height: 100%;
+  max-height: 100dvh;
+  overflow: hidden;
+  background: var(--bg, #0b0d10);
+}
+
+.bg-atmosphere {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(900px 480px at 12% -10%, rgba(232, 93, 4, 0.12), transparent 55%),
+    radial-gradient(700px 420px at 88% 8%, rgba(110, 181, 224, 0.08), transparent 50%),
+    radial-gradient(800px 500px at 50% 110%, rgba(42, 50, 61, 0.45), transparent 55%);
+}
+
+.app-shell {
+  position: relative;
+  z-index: 1;
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Slim IDE title bar */
+
+.site-header.cfg-app-header {
+  position: relative;
+  z-index: 20;
+  height: var(--header-h);
+  min-height: var(--header-h);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding: 0 0.55rem 0 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(var(--header-blur));
+  overflow: visible;
+}
+
+.cfg-app-header .brand {
+  font-family: var(--font-title);
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  margin: 0;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+
+.cfg-app-header .brand > span:first-of-type {
+  color: var(--accent);
+}
+
+.cfg-app-header .brand-sub {
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 0.78em;
+}
+
+.cfg-app-header-actions {
+  margin-left: 0.1rem;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* Editor stage */
+
+.cfg-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  outline: none;
+}
+
+#tool-cfg.tool-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.cfg-workspace {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+.cfg-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-elev) 70%, var(--bg));
+}
+
+.cfg-side-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.cfg-tree-active {
+  padding: 0.3rem 0.55rem;
+  font-size: 0.68rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.cfg-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem 0;
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cfg-tree-group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cfg-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-info);
+  font-size: 0.78rem;
+  text-align: left;
+  padding: 0.22rem 0.4rem;
+  cursor: pointer;
+  border-radius: 0;
+}
+
+.cfg-tree-row:hover {
+  background: var(--accent-soft);
+}
+
+.cfg-tree-item.is-active > .cfg-tree-row {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cfg-tree-item.is-focused > .cfg-tree-row {
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -1px;
+}
+
+.cfg-tree-twist {
+  width: 0.85rem;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.cfg-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cfg-tree-empty {
+  padding: 0.85rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.cfg-tree-empty p {
+  margin: 0;
+  font-family: var(--font-info);
+  font-size: 0.8rem;
+}
+
+.cfg-tree-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.cfg-center-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg-elev) 40%, var(--bg));
+}
+
+.cfg-editor-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.cfg-editor-main .cm-editor {
+  height: 100%;
+}
+
+.cfg-stage-placeholder {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem 1.25rem;
+}
+
+.cfg-stage-placeholder h2 {
+  font-family: var(--font-subtitle);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.cfg-stage-placeholder p {
+  color: var(--muted);
+  font-family: var(--font-info);
+  font-size: 0.85rem;
+  max-width: 42ch;
+  margin: 0;
+}
+
+.cfg-stage-placeholder code,
+.about-layer code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  color: var(--text);
+}
+
+/* Home / About layers */
+
+.home-layer,
+.about-layer {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--pad-airy-section);
+}
+
+.home-layer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-airy-md);
+}
+
+.home-stub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-airy-md);
+  max-width: 42rem;
+  flex: 1 1 auto;
+  padding-top: 1.75rem;
+}
+
+.home-brand {
+  margin: 0;
+  font-family: var(--font-display, var(--font-subtitle));
+  font-size: clamp(2.1rem, 5vw, 2.85rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.home-brand span {
+  color: var(--accent);
+}
+
+.home-brand-sub {
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 0.55em;
+  vertical-align: 0.12em;
+  margin-left: 0.2em;
+}
+
+.home-phase-note {
+  margin-top: auto;
+  flex: 0 0 auto;
+  padding-top: 1rem;
+}
+
+.hero-sub {
+  font-family: var(--font-subtitle);
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: var(--line-height-airy);
+  max-width: 28ch;
+  margin: 0;
+}
+
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.35rem;
+}
+
+.home-actions .btn-primary {
+  min-height: 2.4rem;
+  padding: 0.55rem 1.15rem;
+  font-size: 0.92rem;
+  letter-spacing: 0.01em;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
+    0 10px 28px -16px var(--accent-glow);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-mid) var(--ease-soft);
+}
+
+.home-actions .btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 14px 32px -14px var(--accent-glow);
+}
+
+.home-actions .btn-ghost {
+  min-height: 2.4rem;
+  padding: 0.55rem 0.95rem;
+}
+
+.about-layer .placeholder-view {
+  max-width: 42rem;
+}
+
+.about-layer h2 {
+  font-size: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.about-layer p {
+  color: var(--muted);
+  font-family: var(--font-subtitle);
+  max-width: 48ch;
+  margin: 0 0 0.75rem;
+}
+
+.phase-note {
+  font-family: var(--font-info);
+  font-size: 0.8rem;
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+  padding-left: 0.75rem;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .cfg-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(140px, 32%) minmax(0, 1fr);
+  }
+
+  .cfg-side {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+/* Status bar footer */
+
+.site-footer.cfg-statusbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--cfg-statusbar-h);
+  height: var(--cfg-statusbar-h);
+  padding: 0 0.65rem;
+  gap: 0.55rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  color: var(--muted);
+  font-family: var(--font-info);
+  font-size: 0.66rem;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.cfg-statusbar-left,
+.cfg-statusbar-right {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.cfg-statusbar-left {
+  flex: 1 1 auto;
+}
+
+.cfg-statusbar-right {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+}
+
+.cfg-statusbar-sep {
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.cfg-statusbar-file,
+.cfg-statusbar-ver {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cfg-statusbar-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 24ch;
+}
+
+.cfg-statusbar-lint,
+.cfg-statusbar-tips {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cfg-statusbar .footer-link {
+  font-size: 0.66rem;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 0;
+  transition: color var(--dur-fast) var(--ease-soft);
+}
+
+.cfg-statusbar .footer-link:hover,
+.cfg-statusbar .footer-link:focus-visible {
+  color: var(--text);
+  outline: none;
+}
+
+@media (max-width: 520px) {
+  .site-header.cfg-app-header {
+    height: auto;
+    min-height: var(--header-h);
+    flex-wrap: wrap;
+    padding-top: 0.15rem;
+    padding-bottom: 0.15rem;
+  }
+
+  .cfg-statusbar-msg {
+    display: none;
+  }
+}

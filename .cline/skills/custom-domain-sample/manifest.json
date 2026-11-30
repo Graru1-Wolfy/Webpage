@@ -1,0 +1,7 @@
+{
+  "name": "custom-domain-sample",
+  "description": "Sample custom domain skill scaffold",
+  "policyVersion": "2.1.0",
+  "formats": ["sample"],
+  "template": true
+}
