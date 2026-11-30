@@ -10,10 +10,10 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(root, "..");
 
 const REDIRECTS = [
-  { file: "maps.html", to: "network?tab=maps", label: "Network · Maps" },
-  { file: "ranks.html", to: "network?tab=ranks", label: "Network · Ranks" },
-  { file: "servers.html", to: "network?tab=servers", label: "Network · Servers" },
-  { file: "records.html", to: "network", label: "Network" },
+  { file: "maps.html", to: "maps", label: "Maps" },
+  { file: "ranks.html", to: "servers?tab=ranks", label: "Servers · Ranks" },
+  { file: "servers.html", to: "servers", label: "Servers" },
+  { file: "records.html", to: "servers", label: "Servers" },
   { file: "encyclopedia.html", to: "learn", label: "Learn" },
   { file: "links.html", to: "resources", label: "Resources" },
 ];

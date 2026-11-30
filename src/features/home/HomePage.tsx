@@ -1,13 +1,34 @@
 import { Link } from "react-router-dom";
 import { ProfileCard } from "../profile/ProfileCard";
 
-const TILES = [
-  { to: "/network", title: "Network", blurb: "Tempus · Jump Academy · Jump Fortress" },
-  { to: "/learn", title: "Learn", blurb: "Soldier & Demo paths, mechanics, resources" },
-  { to: "/tools/bounce", title: "Bounce", blurb: "Setups, prefs, height search" },
-  { to: "/tools/recommend", title: "Recommend", blurb: "Next maps & Plaza points" },
-  { to: "/cfg", title: "CFG", blurb: "Binds, packs, CodeMirror editor" },
-  { to: "/tools", title: "Tools", blurb: "HUDs, community links, more" },
+const PRIMARY = [
+  {
+    to: "/maps",
+    title: "Maps",
+    blurb: "Plaza catalog — backgrounds, tiers, tags",
+  },
+  {
+    to: "/servers",
+    title: "Servers",
+    blurb: "Live Tempus servers and ranks",
+  },
+  {
+    to: "/learn",
+    title: "Learn",
+    blurb: "Soldier & Demo paths, mechanics",
+  },
+  {
+    to: "/tools",
+    title: "Tools",
+    blurb: "Bounce, recommend, HUDs, community",
+  },
+];
+
+const SECONDARY = [
+  { to: "/cfg", label: "CFG editor" },
+  { to: "/tools/recommend", label: "Recommend maps" },
+  { to: "/network?net=academy", label: "Jump Academy" },
+  { to: "/network?net=jumpfortress", label: "Jump Fortress" },
 ];
 
 export function HomePage() {
@@ -16,17 +37,33 @@ export function HomePage() {
       <section className="hero">
         <h1 className="hero-brand">Jump HUB</h1>
         <p className="hero-lead">
-          Teach, practice, and compete in TF2 rocket & sticky jump — Tempus ranks, Academy
-          servers, Jump Fortress events, bounce tools, and CFG.
+          TF2 rocket & sticky jump — maps, live servers, learning paths, and practice tools.
         </p>
-        <div className="launcher-grid">
-          {TILES.map((t) => (
+        <div className="home-cta-row">
+          <Link to="/maps" className="btn btn-cta">
+            Browse maps
+          </Link>
+          <Link to="/servers" className="btn">
+            Live servers
+          </Link>
+        </div>
+        <div className="launcher-grid home-primary-grid">
+          {PRIMARY.map((t) => (
             <Link key={t.to} to={t.to} className="home-tile">
               <strong>{t.title}</strong>
               <span>{t.blurb}</span>
             </Link>
           ))}
         </div>
+        <p className="home-secondary muted">
+          Also:{" "}
+          {SECONDARY.map((s, i) => (
+            <span key={s.to}>
+              {i > 0 ? " · " : null}
+              <Link to={s.to}>{s.label}</Link>
+            </span>
+          ))}
+        </p>
       </section>
       <ProfileCard />
     </div>

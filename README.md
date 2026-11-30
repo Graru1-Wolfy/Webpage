@@ -22,11 +22,11 @@ Open http://127.0.0.1:8080/
 
 ## Routes
 
-`/` Home · `/network` (Tempus \| Jump Academy \| Jump Fortress) · `/learn` · `/mechanics` · `/resources` · `/tools` · `/tools/bounce` · `/tools/recommend` · `/tools/huds` · `/tools/community` · `/cfg` · `/privacy`
+Primary nav: `/` Home · `/maps` · `/servers` · `/learn` · `/tools` · `/cfg`
 
-Tempus sub-tabs: `/network?tab=maps` · `/network?tab=ranks` · `/network?tab=servers`
+Also: `/servers?tab=ranks` · `/network` (Jump Academy \| Jump Fortress) · `/mechanics` · `/resources` · `/tools/bounce` · `/tools/recommend` · `/tools/huds` · `/tools/community` · `/privacy`
 
-Legacy hashes (`#cfg`, `#network`, `#maps`, …) and old multi-page URLs (`maps.html`, `ranks.html`, …) redirect into these routes.
+Legacy hashes and old multi-page URLs (`maps.html`, …) redirect into these routes.
 
 ## Deploy (GitHub Pages)
 

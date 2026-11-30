@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import {
   getRanks,
   getServers,
@@ -32,7 +32,12 @@ function players(s: TempusServer) {
   return max != null ? `${n}/${max}` : String(n);
 }
 
-export function TempusPanel() {
+type Props = {
+  /** When true, Maps is a primary route (/maps) — hide the nested Maps tab. */
+  hideMapsTab?: boolean;
+};
+
+export function TempusPanel({ hideMapsTab = false }: Props) {
   const [params, setParams] = useSearchParams();
   const tab = parseTab(params.get("tab"));
   const setTab = (next: Tab) => {
@@ -79,6 +84,7 @@ export function TempusPanel() {
   }
 
   useEffect(() => {
+    setError(null);
     if (tab === "servers") loadServers();
     if (tab === "ranks") loadRanks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -106,10 +112,16 @@ export function TempusPanel() {
       );
   }, [servers, query, kind, populatedOnly]);
 
+  if (hideMapsTab && tab === "maps") {
+    return <Navigate to="/maps" replace />;
+  }
+
+  const localTabs: Tab[] = hideMapsTab ? ["servers", "ranks"] : ["servers", "maps", "ranks"];
+
   return (
     <div className="surface-dense">
-      <div className="seg" role="tablist">
-        {(["servers", "maps", "ranks"] as Tab[]).map((t) => (
+      <div className="seg" role="tablist" aria-label="Tempus section">
+        {localTabs.map((t) => (
           <button
             key={t}
             type="button"
@@ -119,6 +131,11 @@ export function TempusPanel() {
             {t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
+        {hideMapsTab && (
+          <Link to="/maps" className="seg-btn">
+            Maps catalog
+          </Link>
+        )}
       </div>
 
       {error && tab !== "maps" && <p className="error-box">{error}</p>}
@@ -131,8 +148,9 @@ export function TempusPanel() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter servers / maps"
+              aria-label="Filter servers"
             />
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Server kind">
               <option value="all">All kinds</option>
               <option value="beginner">Beginner</option>
               <option value="rank">Rank</option>
@@ -190,11 +208,11 @@ export function TempusPanel() {
         </>
       )}
 
-      {tab === "maps" && <MapsGallery />}
+      {tab === "maps" && !hideMapsTab && <MapsGallery />}
 
       {tab === "ranks" && (
         <>
-          <div className="seg">
+          <div className="seg" role="tablist" aria-label="Rank board">
             {(
               [
                 [3, "Soldier"],

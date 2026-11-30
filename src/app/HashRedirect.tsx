@@ -11,9 +11,9 @@ const HASH_MAP: Record<string, string> = {
   tools: "/tools",
   cfg: "/cfg",
   editor: "/cfg",
-  maps: "/network?tab=maps",
-  ranks: "/network?tab=ranks",
-  servers: "/network?tab=servers",
+  maps: "/maps",
+  ranks: "/servers?tab=ranks",
+  servers: "/servers",
 };
 
 export function HashRedirect() {
@@ -24,9 +24,7 @@ export function HashRedirect() {
       const raw = window.location.hash.replace(/^#/, "").split("?")[0];
       if (!raw) return;
       const path = HASH_MAP[raw];
-      if (path) {
-        navigate(path, { replace: true });
-      }
+      if (path) navigate(path, { replace: true });
     };
     apply();
     window.addEventListener("hashchange", apply);

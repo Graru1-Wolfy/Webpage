@@ -3,6 +3,8 @@ import { Layout } from "./Layout";
 import { HashRedirect } from "./HashRedirect";
 import { HomePage } from "../features/home/HomePage";
 import { NetworkPage } from "../features/network/NetworkPage";
+import { MapsPage } from "../features/network/MapsPage";
+import { ServersPage } from "../features/network/ServersPage";
 import { LearnPage } from "../features/learn/LearnPage";
 import { MechanicsPage } from "../features/learn/MechanicsPage";
 import { ResourcesPage } from "../features/learn/ResourcesPage";
@@ -23,6 +25,8 @@ export function AppRouter() {
         <Route path="/cfg" element={<CfgPage />} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
+          <Route path="maps" element={<MapsPage />} />
+          <Route path="servers" element={<ServersPage />} />
           <Route path="network" element={<NetworkPage />} />
           <Route path="learn" element={<LearnPage />} />
           <Route path="mechanics" element={<MechanicsPage />} />
