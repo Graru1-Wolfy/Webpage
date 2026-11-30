@@ -42,20 +42,15 @@ function stub({ to, label }) {
 }
 
 for (const name of REMOVE_FROM_PUBLIC) {
-  for (const dir of [repo, publicDir]) {
-    const target = path.join(dir, name);
-    if (fs.existsSync(target)) fs.unlinkSync(target);
-  }
+  const target = path.join(publicDir, name);
+  if (fs.existsSync(target)) fs.unlinkSync(target);
 }
 
+fs.mkdirSync(publicDir, { recursive: true });
 for (const entry of REDIRECTS) {
-  const html = stub(entry);
-  for (const dir of [repo, publicDir]) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, entry.file), html, "utf8");
-  }
+  fs.writeFileSync(path.join(publicDir, entry.file), stub(entry), "utf8");
 }
 
 console.log(
-  `Wrote ${REDIRECTS.length} legacy redirects; removed SPA-shadowing stubs: ${REMOVE_FROM_PUBLIC.join(", ")}.`,
+  `Wrote ${REDIRECTS.length} legacy redirects under public/; removed SPA-shadowing stubs: ${REMOVE_FROM_PUBLIC.join(", ")}.`,
 );

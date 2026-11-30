@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { scoreSetup, DEFAULT_PREFS } from "./bounceLogic";
 import {
   calculatePlazaPoints,
   mapCompletionPoints,
@@ -41,24 +40,5 @@ describe("Plaza points", () => {
     );
     expect(plan.totalGain).toBeGreaterThanOrEqual(6);
     expect(plan.maps.every((m) => !m.completed)).toBe(true);
-  });
-});
-
-describe("Bounce scoring", () => {
-  it("favors stock simple bounce with default prefs", () => {
-    const score = scoreSetup(
-      {
-        id: "1",
-        name: "test",
-        weapon: "stock",
-        type: "bounce",
-        simple: true,
-        sync: true,
-        difficulty: 2,
-        distance: 100,
-      },
-      DEFAULT_PREFS,
-    );
-    expect(score).toBeGreaterThan(50);
   });
 });

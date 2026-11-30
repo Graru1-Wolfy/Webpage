@@ -16,7 +16,6 @@ export default defineConfig({
       "@": path.join(root, "src"),
       "@lib": path.join(root, "src/lib"),
       "@features": path.join(root, "src/features"),
-      "@cfg": path.join(root, "src/cfg"),
     },
   },
   server: {
