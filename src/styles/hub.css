@@ -502,6 +502,69 @@ a.seg-btn {
   margin-bottom: 1.25rem;
 }
 
+.profile-class-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.35rem;
+  font-size: 0.9rem;
+}
+
+.profile-class-line img {
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.points-profile-card .profile-class-line {
+  font-size: 0.9rem;
+}
+
+.points-todo-wrap {
+  margin-top: 0.5rem;
+}
+
+.points-todo-toggle {
+  font-size: 0.82rem;
+}
+
+.maps-sort-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.maps-sort-label select {
+  min-height: 2.1rem;
+}
+
+.table-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.table-sort-btn:hover {
+  color: var(--accent);
+}
+
+.rank-row-self {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.rank-row-self td {
+  font-weight: 600;
+}
+
 .profile-suggest-list {
   position: absolute;
   left: 0;

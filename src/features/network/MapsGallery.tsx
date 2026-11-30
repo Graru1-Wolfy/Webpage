@@ -13,7 +13,14 @@ import {
   type RelayMap,
 } from "../../lib/plazaRelay";
 import { ALL_PLAZA_TAGS, resolveMapBackground } from "../../lib/plazaMaps";
-import { loadStoredId, resolveAndSetPlayer } from "../../lib/profileStore";
+import {
+  formatPoints,
+  formatRank,
+  loadStoredId,
+  plazaPlayerUrl,
+  resolveAndSetPlayer,
+  tempusPlayerUrl,
+} from "../../lib/profileStore";
 import {
   choiceByMaxRank,
   nextBetterChoice,
@@ -72,6 +79,7 @@ type PlazaRanks = {
 
 type PlayerStats = {
   class_rank_info?: Record<string, { rank?: number; points?: number; total?: number; title?: string }>;
+  rank_info?: { rank?: number; points?: number; total?: number };
   pr_stats?: { map?: { count?: number } };
   player_info?: { name?: string; id?: number };
 };
@@ -306,6 +314,10 @@ export function MapsGallery() {
   const [targetBoundary, setTargetBoundary] = useState<RankBoundary | null>(null);
   const [targetState, setTargetState] = useState<"idle" | "loading" | "ready" | "missing">("idle");
   const [todoList, setTodoList] = useState<TodoItem[]>([]);
+  const [todoOpen, setTodoOpen] = useState(false);
+  type MapSort = "name" | "completions" | "gap" | "tier" | "rating" | "date";
+  const [mapSort, setMapSort] = useState<MapSort>("name");
+  const [mapSortDir, setMapSortDir] = useState<"asc" | "desc">("asc");
   const [player, setPlayer] = useState<PlayerHit | null>(null);
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [records, setRecords] = useState<PlazaRecord[] | null>(null);
@@ -393,7 +405,6 @@ export function MapsGallery() {
       if (!playerStats?.class_rank_info) throw new Error("stats");
       setStats(playerStats);
       setPlayer({ id: hit.id, name: playerStats.player_info?.name || hit.name });
-      setRecommendOn(true);
     } catch {
       setRecommendStatus("The Tempus profile did not load.");
       setRecordsState("failed");
@@ -629,7 +640,41 @@ export function MapsGallery() {
   }
 
   const filtered = useMemo(() => {
-    return maps.filter((m) => matchesBaseFilters(m, true));
+    const list = maps.filter((m) => matchesBaseFilters(m, true));
+    const dirMul = mapSortDir === "asc" ? 1 : -1;
+    const completionsOf = (m: MapRow) =>
+      (typeof m.solCompletions === "number" ? m.solCompletions : 0) +
+      (typeof m.demCompletions === "number" ? m.demCompletions : 0);
+    const tierOf = (m: MapRow) => {
+      const t = jumpClass === "demoman" ? m.demTier : m.solTier;
+      return typeof t === "number" && t > 0 ? t : 99;
+    };
+    const ratingOf = (m: MapRow) => {
+      const r = jumpClass === "demoman" ? m.demRating : m.solRating;
+      return typeof r === "number" && r > 0 ? r : 99;
+    };
+    const dateOf = (m: MapRow) =>
+      typeof m.dateAdded === "number" && m.dateAdded > 0 ? m.dateAdded : 0;
+    const gapOf = (m: MapRow) => timeLeftFor(finishByMap[m.name]);
+
+    list.sort((a, b) => {
+      let c = 0;
+      if (mapSort === "completions") c = (completionsOf(a) - completionsOf(b)) * dirMul;
+      else if (mapSort === "tier") c = (tierOf(a) - tierOf(b)) * dirMul;
+      else if (mapSort === "rating") c = (ratingOf(a) - ratingOf(b)) * dirMul;
+      else if (mapSort === "date") c = (dateOf(a) - dateOf(b)) * dirMul;
+      else if (mapSort === "gap") {
+        const ga = gapOf(a);
+        const gb = gapOf(b);
+        if (ga == null && gb == null) c = 0;
+        else if (ga == null) c = 1;
+        else if (gb == null) c = -1;
+        else c = (ga - gb) * dirMul;
+      } else c = a.name.localeCompare(b.name) * dirMul;
+      if (c === 0) c = a.name.localeCompare(b.name);
+      return c;
+    });
+    return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     maps,
@@ -645,6 +690,10 @@ export function MapsGallery() {
     player,
     finishedFilter,
     finishByMap,
+    mapSort,
+    mapSortDir,
+    jumpClass,
+    groupTimeCache,
   ]);
 
   const tagCounts = useMemo(() => {
@@ -697,6 +746,8 @@ export function MapsGallery() {
     plazaTagsExclude,
     player,
     finishedFilter,
+    mapSort,
+    mapSortDir,
   ]);
 
   // Load Tempus points at the chosen Points target (title band or custom rank).
@@ -838,8 +889,9 @@ export function MapsGallery() {
     return () => {
       cancelled = true;
     };
+    // Re-run when cache fills so later page finishes keep loading in batches of 40.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageItems, records, recordsState, plazaByName, finishesByMap]);
+  }, [pageItems, records, recordsState, plazaByName, finishesByMap, groupTimeCache]);
 
   function clearFilters() {
     setQuery("");
@@ -909,15 +961,31 @@ export function MapsGallery() {
     return row.group || groupName(row.placement ?? null) || "Done";
   }
 
-  /** Class-column climb line, e.g. `G4 · 39.99s→G3`. */
+  /** Class-column climb line, e.g. `G4 · 39.99s→G3` (falls back to rating while/when gap is unavailable). */
   function classClimbLabel(row: PlazaRecord | undefined): string {
     if (!row) return "";
     const group = finishGroupLabel(row);
+    if (!group) return "";
     const step = nextGroupStep(row.placement ?? null);
+    const rating =
+      typeof row.rating === "number" && row.rating >= 1 ? `R${Math.floor(row.rating)}` : "";
+    if (!step) return [group, rating].filter(Boolean).join(" · ");
     const left = timeLeftFor(row);
-    const label = left != null ? formatTimeLeft(left) : "";
-    if (group && step && label) return `${group} · ${label}→${step.group}`;
-    return group;
+    if (left != null) {
+      const label = formatTimeLeft(left);
+      return label ? `${group} · ${label}→${step.group}` : [group, rating].filter(Boolean).join(" · ");
+    }
+    const cls = recordClass(row);
+    const info = plazaByName[row.map];
+    const rank = cutoffRank(info, cls, step.group);
+    const key =
+      info && typeof info.id === "number" && rank != null ? `${cls}:${info.id}:${rank}` : null;
+    if (key && !(key in groupTimeCache) && !(key in groupTimeFlight.current)) {
+      return `${group} · …→${step.group}`;
+    }
+    if (key && !(key in groupTimeCache)) return `${group} · …→${step.group}`;
+    // Cutoff missing/failed — show group + map rating so the column still has context.
+    return [group, rating].filter(Boolean).join(" · ");
   }
 
   const selectedRow = maps.find((m) => m.name === selected) || null;
@@ -978,26 +1046,62 @@ export function MapsGallery() {
           )}
         </form>
 
-        {player && (
-          <div className="seg" style={{ marginTop: "0.55rem" }}>
-            <button
-              type="button"
-              className={`seg-btn recommend-class-btn${recommendClass === "soldier" ? " active" : ""}`}
-              onClick={() => setRecommendClass("soldier")}
-              title="Soldier records"
-            >
+        {player && stats && (
+          <div className="points-profile-card" style={{ marginTop: "0.65rem" }}>
+            <p style={{ margin: "0 0 0.45rem" }}>
+              <strong>{player.name}</strong>{" "}
+              <span className="muted">#{player.id}</span>
+              {stats.rank_info?.rank != null && (
+                <>
+                  {" · "}
+                  <span className="text-overall">{titleFromRank(stats.rank_info.rank).title}</span>
+                </>
+              )}
+            </p>
+            <p className="profile-class-line text-sol">
               <img src={SOLDIER_ICON} alt="" width={18} height={18} />
-              Soldier
-            </button>
-            <button
-              type="button"
-              className={`seg-btn recommend-class-btn${recommendClass === "demoman" ? " active" : ""}`}
-              onClick={() => setRecommendClass("demoman")}
-              title="Demoman records"
-            >
+              <span>
+                {titleFromRank(stats.class_rank_info?.["3"]?.rank).title} ·{" "}
+                {formatRank(stats.class_rank_info?.["3"]?.rank, stats.class_rank_info?.["3"]?.total)} ·{" "}
+                {formatPoints(stats.class_rank_info?.["3"]?.points)} pts
+              </span>
+            </p>
+            <p className="profile-class-line text-demo">
               <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
-              Demoman
-            </button>
+              <span>
+                {titleFromRank(stats.class_rank_info?.["4"]?.rank).title} ·{" "}
+                {formatRank(stats.class_rank_info?.["4"]?.rank, stats.class_rank_info?.["4"]?.total)} ·{" "}
+                {formatPoints(stats.class_rank_info?.["4"]?.points)} pts
+              </span>
+            </p>
+            <div className="toolbar" style={{ marginTop: "0.55rem", flexWrap: "wrap", gap: "0.4rem" }}>
+              <div className="seg">
+                <button
+                  type="button"
+                  className={`seg-btn recommend-class-btn${recommendClass === "soldier" ? " active" : ""}`}
+                  onClick={() => setRecommendClass("soldier")}
+                  title="Soldier records"
+                >
+                  <img src={SOLDIER_ICON} alt="" width={18} height={18} />
+                  Soldier
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn recommend-class-btn${recommendClass === "demoman" ? " active" : ""}`}
+                  onClick={() => setRecommendClass("demoman")}
+                  title="Demoman records"
+                >
+                  <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
+                  Demoman
+                </button>
+              </div>
+              <a className="btn" href={tempusPlayerUrl(player.id)} target="_blank" rel="noopener noreferrer">
+                Tempus
+              </a>
+              <a className="btn" href={plazaPlayerUrl(player.id)} target="_blank" rel="noopener noreferrer">
+                Plaza
+              </a>
+            </div>
           </div>
         )}
 
@@ -1050,30 +1154,42 @@ export function MapsGallery() {
                 : ""}
             </p>
             {todoList.length > 0 && (
-              <ul className="points-todo-list">
-                {todoList.map((item) => (
-                  <li key={item.name}>
-                    <span>
-                      {item.name}
-                      {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
-                    </span>
-                    <button type="button" className="btn" onClick={() => removeTodo(item.name)}>
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <div className="points-todo-wrap">
+                <button
+                  type="button"
+                  className="btn points-todo-toggle"
+                  aria-expanded={todoOpen}
+                  onClick={() => setTodoOpen((open) => !open)}
+                >
+                  To-do ({todoList.length}){todoOpen ? " ▾" : " ▸"}
+                </button>
+                {todoOpen && (
+                  <ul className="points-todo-list">
+                    {todoList.map((item) => (
+                      <li key={item.name}>
+                        <span>
+                          {item.name}
+                          {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
+                        </span>
+                        <button type="button" className="btn" onClick={() => removeTodo(item.name)}>
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </div>
         )}
 
-        {recommendStatus && (
-          <p style={{ margin: "0.65rem 0 0", fontSize: "0.92rem" }}>{recommendStatus}</p>
-        )}
-        {recommendDetail && (
-          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+        {recommendOn && recommendDetail && (
+          <p className="muted" style={{ margin: "0.45rem 0 0", fontSize: "0.85rem" }}>
             {recommendDetail}
           </p>
+        )}
+        {!recommendOn && recommendStatus && !stats && (
+          <p style={{ margin: "0.65rem 0 0", fontSize: "0.92rem" }}>{recommendStatus}</p>
         )}
       </div>
 
@@ -1234,6 +1350,31 @@ export function MapsGallery() {
                 ? "Finished only"
                 : "Hide finished"}
           </button>
+          <label className="maps-sort-label">
+            Sort
+            <select
+              value={`${mapSort}:${mapSortDir}`}
+              onChange={(e) => {
+                const [key, dir] = e.target.value.split(":") as [MapSort, "asc" | "desc"];
+                setMapSort(key);
+                setMapSortDir(dir);
+              }}
+              aria-label="Sort maps"
+            >
+              <option value="name:asc">Name A–Z</option>
+              <option value="name:desc">Name Z–A</option>
+              <option value="completions:desc">Completions high→low</option>
+              <option value="completions:asc">Completions low→high</option>
+              <option value="gap:asc">Time gap low→high</option>
+              <option value="gap:desc">Time gap high→low</option>
+              <option value="tier:asc">Tier low→high</option>
+              <option value="tier:desc">Tier high→low</option>
+              <option value="rating:asc">Rating low→high</option>
+              <option value="rating:desc">Rating high→low</option>
+              <option value="date:desc">Newest first</option>
+              <option value="date:asc">Oldest first</option>
+            </select>
+          </label>
           <button type="button" className="filter-btn" onClick={pickRandom} disabled={!filtered.length}>
             Random
           </button>

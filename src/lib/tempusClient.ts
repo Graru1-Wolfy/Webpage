@@ -201,17 +201,19 @@ export async function searchPlayersAndMaps(q: string) {
 
 export function parseServerKind(name: string): "beginner" | "rank" | "open" {
   const n = (name || "").toLowerCase();
-  if (/\bbeginner\b/.test(n) || /\beasy\b/.test(n)) return "beginner";
+  // "Beginners" (plural) is common on Tempus — \bbeginner\b misses it.
+  if (/\bbeginners?\b/.test(n) || /\beasy\b/.test(n)) return "beginner";
   // Explicit open before "rank" — avoids Frankfurt / "No Rank Limit" false positives.
   if (
     n.includes("all maps") ||
+    n.includes("todos mapas") ||
     /\bno[\s-]?rank\b/.test(n) ||
     /\bnorank\b/.test(n) ||
     /\bopen\b/.test(n)
   ) {
     return "open";
   }
-  if (/\brank\b/.test(n) || /\badvanced\b/.test(n)) return "rank";
+  if (/\brank\b/.test(n) || /\badvanced\b/.test(n) || /\badv\b/.test(n)) return "rank";
   return "open";
 }
 

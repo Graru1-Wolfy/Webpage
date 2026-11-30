@@ -10,11 +10,14 @@ import {
   type TempusServer,
 } from "../../lib/tempusClient";
 import { a2sByAddress, loadA2sSnapshot, type A2sSnapshot } from "../../lib/a2sSnapshot";
+import { formatPoints, formatRank, getCachedStats, loadStoredId, subscribeProfile } from "../../lib/profileStore";
+import { cmpNum, cmpStr, sortIndicator, toggleSort, type SortDir } from "../../lib/tableSort";
 import { MapsGallery } from "./MapsGallery";
 import { ServerRosterExpand } from "./ServerRosterExpand";
 import { titleFromRank } from "../../lib/rankTitles";
 
 type Tab = "servers" | "maps" | "ranks";
+type ServerSortKey = "name" | "kind" | "map" | "players";
 
 function parseTab(raw: string | null): Tab {
   if (raw === "maps" || raw === "ranks" || raw === "servers") return raw;
@@ -33,6 +36,10 @@ function players(s: TempusServer) {
   const n = s.game_info?.playerCount ?? s.player_count ?? 0;
   const max = s.game_info?.maxPlayers ?? s.max_players;
   return max != null ? `${n}/${max}` : String(n);
+}
+
+function playerCount(s: TempusServer) {
+  return Number(s.game_info?.playerCount ?? s.player_count ?? 0) || 0;
 }
 
 type Props = {
@@ -59,8 +66,23 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
   const [kind, setKind] = useState("all");
   const [populatedOnly, setPopulatedOnly] = useState(false);
   const [rankBoard, setRankBoard] = useState<3 | 4 | "overall">(3);
+  const [sortKey, setSortKey] = useState<ServerSortKey>("players");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [profileId, setProfileId] = useState<number | null>(() => loadStoredId());
+  const [profileStats, setProfileStats] = useState(() => getCachedStats() as {
+    player_info?: { name?: string };
+    class_rank_info?: Record<string, { rank?: number; points?: number; total?: number }>;
+    rank_info?: { rank?: number; points?: number; total?: number };
+  } | null);
 
   const a2sMap = useMemo(() => a2sByAddress(a2sSnap), [a2sSnap]);
+
+  useEffect(() => {
+    return subscribeProfile(() => {
+      setProfileId(loadStoredId());
+      setProfileStats((getCachedStats() as typeof profileStats) || null);
+    });
+  }, []);
 
   async function loadServers() {
     setBusy(true);
@@ -101,7 +123,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
 
   const filteredServers = useMemo(() => {
     const q = query.toLowerCase();
-    return servers
+    const list = servers
       .filter((s) => s.game_info && !s.server_info?.hidden)
       .filter((s) => {
         const name = serverName(s).toLowerCase();
@@ -109,28 +131,60 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
         const addr = connectHost(s) || "";
         const roster = a2sMap.get(addr);
         const rosterHit =
-          q &&
-          roster?.playerList?.some((p) => p.name.toLowerCase().includes(q));
+          q && roster?.playerList?.some((p) => p.name.toLowerCase().includes(q));
         if (q && !name.includes(q) && !map.includes(q) && !rosterHit) return false;
         const k = parseServerKind(serverName(s));
         if (kind !== "all" && k !== kind) return false;
-        if (populatedOnly) {
-          const n = Number(s.game_info?.playerCount ?? s.player_count ?? 0);
-          if (n <= 0) return false;
-        }
+        if (populatedOnly && playerCount(s) <= 0) return false;
         return true;
-      })
-      .sort(
-        (a, b) =>
-          Number(b.game_info?.playerCount ?? 0) - Number(a.game_info?.playerCount ?? 0),
-      );
-  }, [servers, query, kind, populatedOnly, a2sMap]);
+      });
+
+    list.sort((a, b) => {
+      if (sortKey === "name") return cmpStr(serverName(a), serverName(b), sortDir);
+      if (sortKey === "kind") {
+        return cmpStr(parseServerKind(serverName(a)), parseServerKind(serverName(b)), sortDir);
+      }
+      if (sortKey === "map") return cmpStr(serverMap(a), serverMap(b), sortDir);
+      return cmpNum(playerCount(a), playerCount(b), sortDir);
+    });
+    return list;
+  }, [servers, query, kind, populatedOnly, a2sMap, sortKey, sortDir]);
+
+  const selfRankRow = useMemo(() => {
+    if (!profileId || !profileStats) return null;
+    if (rankBoard === "overall") {
+      const info = profileStats.rank_info;
+      if (typeof info?.rank !== "number") return null;
+      return {
+        id: profileId,
+        name: profileStats.player_info?.name || `Player ${profileId}`,
+        rank: info.rank,
+        points: info.points,
+        total: info.total,
+      };
+    }
+    const info = profileStats.class_rank_info?.[String(rankBoard)];
+    if (typeof info?.rank !== "number") return null;
+    return {
+      id: profileId,
+      name: profileStats.player_info?.name || `Player ${profileId}`,
+      rank: info.rank,
+      points: info.points,
+      total: info.total,
+    };
+  }, [profileId, profileStats, rankBoard]);
 
   if (hideMapsTab && tab === "maps") {
     return <Navigate to="/maps" replace />;
   }
 
   const localTabs: Tab[] = hideMapsTab ? ["servers", "ranks"] : ["servers", "maps", "ranks"];
+
+  function onSort(next: ServerSortKey) {
+    const toggled = toggleSort(sortKey, sortDir, next);
+    setSortKey(toggled.key);
+    setSortDir(toggled.dir);
+  }
 
   return (
     <div className="surface-dense">
@@ -185,10 +239,21 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
             <table className="dense-table">
               <thead>
                 <tr>
-                  <th>Server</th>
-                  <th>Kind</th>
-                  <th>Map</th>
-                  <th>Players</th>
+                  {(
+                    [
+                      ["name", "Server"],
+                      ["kind", "Kind"],
+                      ["map", "Map"],
+                      ["players", "Players"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <th key={key}>
+                      <button type="button" className="table-sort-btn" onClick={() => onSort(key)}>
+                        {label}
+                        {sortIndicator(sortKey === key, sortDir)}
+                      </button>
+                    </th>
+                  ))}
                   <th />
                 </tr>
               </thead>
@@ -285,10 +350,34 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
                 </tr>
               </thead>
               <tbody>
+                {selfRankRow && (
+                  <tr className="rank-row-self">
+                    <td>{formatRank(selfRankRow.rank, selfRankRow.total)}</td>
+                    <td className="muted">{titleFromRank(selfRankRow.rank).title}</td>
+                    <td>
+                      <a
+                        href={`https://tempus2.xyz/players/${selfRankRow.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {selfRankRow.name}
+                      </a>
+                      <span className="badge" style={{ marginLeft: "0.4rem" }}>
+                        you
+                      </span>
+                    </td>
+                    <td>
+                      {selfRankRow.points != null
+                        ? formatPoints(selfRankRow.points)
+                        : "—"}
+                    </td>
+                  </tr>
+                )}
                 {ranks.map((p, i) => {
                   const title = titleFromRank(p.rank ?? i + 1).title;
+                  const isSelf = profileId != null && p.id === profileId;
                   return (
-                    <tr key={p.id ?? i}>
+                    <tr key={p.id ?? i} className={isSelf ? "rank-row-self" : undefined}>
                       <td>{p.rank ?? i + 1}</td>
                       <td className="muted">{title}</td>
                       <td>
@@ -311,6 +400,11 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
               </tbody>
             </table>
           </div>
+          {!selfRankRow && (
+            <p className="muted" style={{ fontSize: "0.85rem", marginTop: "0.65rem" }}>
+              Lookup a Tempus profile on Home or Maps to pin your rank at the top of this board.
+            </p>
+          )}
         </>
       )}
     </div>

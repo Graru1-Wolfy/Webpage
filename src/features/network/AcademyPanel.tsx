@@ -1,7 +1,10 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { publicUrl } from "../../lib/publicUrl";
 import { loadA2sSnapshot, type A2sServerRow, type A2sSnapshot } from "../../lib/a2sSnapshot";
+import { cmpNum, cmpStr, sortIndicator, toggleSort, type SortDir } from "../../lib/tableSort";
 import { ServerRosterExpand } from "./ServerRosterExpand";
+
+type AcademySortKey = "name" | "region" | "map" | "players";
 
 type AcademySeed = {
   site: string;
@@ -47,9 +50,12 @@ export function AcademyPanel() {
   const [seed, setSeed] = useState<AcademySeed | null>(null);
   const [region, setRegion] = useState("all");
   const [kind, setKind] = useState<(typeof KINDS)[number]>("all");
+  const [populatedOnly, setPopulatedOnly] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sortKey, setSortKey] = useState<AcademySortKey>("players");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
 
   useEffect(() => {
     setBusy(true);
@@ -77,19 +83,23 @@ export function AcademyPanel() {
 
   const filtered = useMemo(() => {
     if (!snapshot) return [];
-    return snapshot.servers
-      .filter((s) => {
-        if (region !== "all" && inferRegion(s) !== region) return false;
-        if (kind !== "all" && inferKind(s.name) !== kind) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        const ao = a.online ? 1 : 0;
-        const bo = b.online ? 1 : 0;
-        if (bo !== ao) return bo - ao;
-        return Number(b.players ?? 0) - Number(a.players ?? 0);
-      });
-  }, [snapshot, region, kind]);
+    const list = snapshot.servers.filter((s) => {
+      if (region !== "all" && inferRegion(s) !== region) return false;
+      if (kind !== "all" && inferKind(s.name) !== kind) return false;
+      if (populatedOnly && !(s.online && Number(s.players ?? 0) > 0)) return false;
+      return true;
+    });
+    list.sort((a, b) => {
+      if (sortKey === "name") return cmpStr(a.name || "", b.name || "", sortDir);
+      if (sortKey === "region") return cmpStr(inferRegion(a), inferRegion(b), sortDir);
+      if (sortKey === "map") return cmpStr(a.map || "", b.map || "", sortDir);
+      const ao = a.online ? 1 : 0;
+      const bo = b.online ? 1 : 0;
+      if (bo !== ao) return bo - ao;
+      return cmpNum(Number(a.players ?? 0), Number(b.players ?? 0), sortDir);
+    });
+    return list;
+  }, [snapshot, region, kind, populatedOnly, sortKey, sortDir]);
 
   const onlinePlayers = useMemo(
     () => filtered.reduce((sum, s) => sum + (s.online ? Number(s.players ?? 0) : 0), 0),
@@ -144,6 +154,14 @@ export function AcademyPanel() {
             </button>
           ))}
         </div>
+        <label className="chip">
+          <input
+            type="checkbox"
+            checked={populatedOnly}
+            onChange={(e) => setPopulatedOnly(e.target.checked)}
+          />{" "}
+          Populated
+        </label>
         <span className="muted">
           {filtered.length} servers · {onlinePlayers} players
           {snapshot?.retrieved ? ` · A2S ${snapshot.retrieved}` : ""}
@@ -154,10 +172,29 @@ export function AcademyPanel() {
         <table className="dense-table">
           <thead>
             <tr>
-              <th>Server</th>
-              <th>Region</th>
-              <th>Map</th>
-              <th>Players</th>
+              {(
+                [
+                  ["name", "Server"],
+                  ["region", "Region"],
+                  ["map", "Map"],
+                  ["players", "Players"],
+                ] as const
+              ).map(([key, label]) => (
+                <th key={key}>
+                  <button
+                    type="button"
+                    className="table-sort-btn"
+                    onClick={() => {
+                      const next = toggleSort(sortKey, sortDir, key);
+                      setSortKey(next.key);
+                      setSortDir(next.dir);
+                    }}
+                  >
+                    {label}
+                    {sortIndicator(sortKey === key, sortDir)}
+                  </button>
+                </th>
+              ))}
               <th />
             </tr>
           </thead>

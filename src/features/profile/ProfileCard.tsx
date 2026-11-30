@@ -12,7 +12,8 @@ import {
   subscribeProfile,
   tempusPlayerUrl,
 } from "../../lib/profileStore";
-import { suggestedMinTierFromRank, titleFromRank } from "../../lib/rankTitles";
+import { titleFromRank } from "../../lib/rankTitles";
+import { DEMOMAN_ICON, SOLDIER_ICON } from "../network/classIcons";
 
 type Stats = {
   player_info?: { id?: number; name?: string; steamid?: string };
@@ -148,8 +149,6 @@ export function ProfileCard() {
   const solTitle = titleFromRank(sol?.rank);
   const demTitle = titleFromRank(dem?.rank);
   const overallTitle = titleFromRank(overall?.rank);
-  const solSuggest = suggestedMinTierFromRank(sol?.rank);
-  const demSuggest = suggestedMinTierFromRank(dem?.rank);
 
   return (
     <div className="profile-card surface-dense">
@@ -169,22 +168,19 @@ export function ProfileCard() {
             {" · "}
             <span className="text-overall">{overallTitle.title}</span>
           </p>
-          <p className="muted" style={{ margin: "0 0 0.35rem", fontSize: "0.9rem" }}>
-            <span className="text-sol">
-              Sol {solTitle.title} · {formatRank(sol?.rank, sol?.total)} ·{" "}
-              {formatPoints(sol?.points)} pts
+          <p className="profile-class-line text-sol">
+            <img src={SOLDIER_ICON} alt="" width={18} height={18} />
+            <span>
+              {solTitle.title} · {formatRank(sol?.rank, sol?.total)} · {formatPoints(sol?.points)} pts
             </span>
           </p>
-          <p className="muted" style={{ margin: "0 0 0.35rem", fontSize: "0.9rem" }}>
-            <span className="text-demo">
-              Demo {demTitle.title} · {formatRank(dem?.rank, dem?.total)} ·{" "}
-              {formatPoints(dem?.points)} pts
+          <p className="profile-class-line text-demo">
+            <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
+            <span>
+              {demTitle.title} · {formatRank(dem?.rank, dem?.total)} · {formatPoints(dem?.points)} pts
             </span>
           </p>
-          <p className="muted" style={{ margin: "0 0 0.75rem", fontSize: "0.85rem" }}>
-            Suggested tiers: Sol T{solSuggest}+ · Demo T{demSuggest}+
-          </p>
-          <div className="toolbar">
+          <div className="toolbar" style={{ marginTop: "0.65rem" }}>
             <a className="btn" href={tempusPlayerUrl(id)} target="_blank" rel="noopener noreferrer">
               Tempus
             </a>
