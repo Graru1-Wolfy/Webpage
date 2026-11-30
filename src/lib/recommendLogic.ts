@@ -256,7 +256,11 @@ function tierCap(established: number, goal: SuggestGoal, chosen?: number | null)
   return Math.min(10, established + extra);
 }
 
-function typicalPlacement(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass, tier: number): number {
+export function typicalPlacement(
+  records: PlazaRecord[] | null | undefined,
+  jumpClass: JumpClass,
+  tier: number,
+): number {
   const places: number[] = [];
   for (const row of mapRows(records, jumpClass)) {
     if (Math.floor(Number(row.tier)) !== Math.floor(tier)) continue;
@@ -266,6 +270,19 @@ function typicalPlacement(records: PlazaRecord[] | null | undefined, jumpClass: 
   if (!places.length) return 15;
   places.sort((a, b) => a - b);
   return places[Math.floor((places.length - 1) / 2)];
+}
+
+/** Estimated map completion points for the usual group on that tier (Points to-do helper). */
+export function estimateMapPoints(
+  map: CatalogMap,
+  jumpClass: JumpClass,
+  records?: PlazaRecord[] | null,
+): number | null {
+  const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
+  const rating = jumpClass === "demoman" ? map.demRating : map.solRating;
+  if (typeof tier !== "number" || tier < 1) return null;
+  const place = typicalPlacement(records, jumpClass, tier);
+  return plazaPoints(tier, rating ?? 4, place);
 }
 
 export function mapTagNames(info: PlazaMapInfo | undefined, jumpClass: JumpClass): string[] {

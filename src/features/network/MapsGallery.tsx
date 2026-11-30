@@ -36,17 +36,13 @@ import {
   type JumpClass,
   type PlazaMapInfo,
   type PlazaRecord,
-  type SuggestGoal,
   cutoffRank,
-  establishedTier,
-  finishedMapNames,
+  estimateMapPoints,
   formatSuggestPoints,
   formatTimeLeft,
   groupName,
   groupPointGain,
   nextGroupStep,
-  selectSuggestions,
-  suggestBand,
   usualGroup,
 } from "../../lib/recommendLogic";
 import { MapTagFilterModal } from "./MapTagFilterModal";
@@ -314,7 +310,6 @@ export function MapsGallery() {
   const [intendedDem, setIntendedDem] = useState<Tri | null>(null);
 
   const [recommendOn, setRecommendOn] = useState(false);
-  const [goal, setGoal] = useState<SuggestGoal>("practice");
   /** null = show finished with the rest; include = finished only; exclude = hide finished */
   const [finishedFilter, setFinishedFilter] = useState<Tri | null>(null);
   const [recommendClass, setRecommendClass] = useState<JumpClass>("soldier");
@@ -533,11 +528,11 @@ export function MapsGallery() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [records, recordsState, maps, finishByMap, groupTimeCache, plazaByName, jumpClass]);
 
+  /** Standing + points gap only — does not narrow the Maps catalog. */
   const recommendResult = useMemo(() => {
     if (!recommendOn || !player || !stats) return null;
     const classId = jumpClass === "demoman" ? "4" : "3";
     const classRank = stats.class_rank_info?.[classId] || {};
-    const completions = stats.pr_stats?.map?.count ?? null;
     const plazaStanding = plazaRanks?.[jumpClass];
     const rank =
       typeof plazaStanding?.rank === "number"
@@ -552,11 +547,11 @@ export function MapsGallery() {
           ? classRank.points
           : null;
     const targetPts =
-      goal === "points" && targetState === "ready" && typeof targetBoundary?.points === "number"
+      targetState === "ready" && typeof targetBoundary?.points === "number"
         ? targetBoundary.points
         : null;
     const gap =
-      goal === "points" && targetPts != null && points != null
+      targetPts != null && points != null
         ? targetPts - points
         : plazaStanding &&
             typeof plazaStanding.points === "number" &&
@@ -566,67 +561,8 @@ export function MapsGallery() {
     const label = jumpClass === "demoman" ? "Demoman" : "Soldier";
     const title = titleFromRank(rank).title;
     const source = plazaStanding ? "Tempus Plaza" : "the Tempus profile";
-    const catalog = maps as CatalogMap[];
-    const includeFinished = finishedFilter !== "exclude";
-
-    if (recordsState === "ready" && records && establishedTier(records, jumpClass) > 0) {
-      let selected = selectSuggestions(catalog, {
-        jumpClass,
-        goal,
-        records,
-        plazaMaps,
-        maxTier: null,
-        gap,
-        limit: 2000,
-        includeFinished,
-        improvements,
-      });
-      if (finishedFilter === "include") {
-        selected = {
-          ...selected,
-          items: selected.items.filter((item) => item.finished || item.improve),
-        };
-      }
-      return { kind: "rich" as const, selected, rank, points, title, label, gap, source };
-    }
-
-    const band = suggestBand(rank, completions, goal);
-    const finished = recordsState === "ready" ? finishedMapNames(records, jumpClass) : null;
-    const items = catalog
-      .filter((map) => {
-        const isFinished = !!finished?.[map.name];
-        if (finishedFilter === "exclude" && isFinished) return false;
-        if (finishedFilter === "include" && !isFinished) return false;
-        const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
-        if (!tier) return false;
-        return tier >= band.min && tier <= band.max;
-      })
-      .sort((a, b) => {
-        const at = (jumpClass === "demoman" ? a.demTier : a.solTier) || 99;
-        const bt = (jumpClass === "demoman" ? b.demTier : b.solTier) || 99;
-        return at - bt || a.name.localeCompare(b.name);
-      })
-      .map((map) => ({
-        map,
-        tier: (jumpClass === "demoman" ? map.demTier : map.solTier) || 1,
-        finished: !!finished?.[map.name],
-        points: null as number | null,
-      }));
-    return {
-      kind: "band" as const,
-      selected: {
-        established: 0,
-        cap: band.max >= 99 ? 10 : band.max,
-        items,
-      },
-      rank,
-      points,
-      title,
-      label,
-      gap,
-      source,
-      band,
-    };
+    const usual = recordsState === "ready" ? usualGroup(records, jumpClass) : "";
+    return { rank, points, title, label, gap, source, usual };
   }, [
     recommendOn,
     player,
@@ -635,33 +571,19 @@ export function MapsGallery() {
     plazaRanks,
     recordsState,
     records,
-    maps,
-    plazaMaps,
-    goal,
-    finishedFilter,
-    improvements,
     targetBoundary,
     targetState,
   ]);
 
-  const recommendNames = useMemo(() => {
-    if (!recommendOn) return null;
-    const names: Record<string, true> = Object.create(null);
-    if (!recommendResult) return names;
-    for (const item of recommendResult.selected.items) names[item.map.name] = true;
-    return names;
-  }, [recommendOn, recommendResult]);
-
   const improveByMap = useMemo(() => {
     const out: Record<string, { group: string; gain: number; timeLeft: number }> = Object.create(null);
-    if (!recommendResult || recommendResult.kind !== "rich") return out;
-    for (const item of recommendResult.selected.items) {
-      if (item.improve && item.timeLeft != null && item.gain != null) {
+    for (const item of improvements) {
+      if (item.timeLeft != null && item.gain != null) {
         out[item.map.name] = { group: item.group, gain: item.gain, timeLeft: item.timeLeft };
       }
     }
     return out;
-  }, [recommendResult]);
+  }, [improvements]);
 
   useEffect(() => {
     if (!player || !recommendResult || !recommendOn) {
@@ -671,58 +593,31 @@ export function MapsGallery() {
       }
       return;
     }
-    const { title, label, rank, points, selected, source } = recommendResult;
+    const { title, label, rank, points, source, usual, gap } = recommendResult;
     let sentence = title
       ? `${player.name} is ${title}, ${label}`
       : `${player.name} is ${label}`;
     if (rank) sentence += ` rank ${rank.toLocaleString()}`;
     if (points != null) sentence += ` with ${Math.round(points).toLocaleString()} points on ${source}`;
     sentence += ".";
-    if (recommendResult.kind === "band") {
-      const band = recommendResult.band;
-      const tierText =
-        band.min === band.max
-          ? `tier ${band.min}`
-          : band.max >= 99
-            ? `tier ${band.min} and above`
-            : `tiers ${band.min}–${band.max}`;
-      sentence += ` Suggested ${tierText}.`;
-      const finishedNote =
-        finishedFilter == null
-          ? " Finished maps stay visible."
-          : finishedFilter === "exclude"
-            ? " Finished maps are hidden."
-            : " Only finished maps are shown.";
-      setRecommendDetail(
-        `This tier band is a suggestion from class rank and completion count.${
-          recordsState === "ready"
-            ? finishedNote
-            : recordsState === "loading"
-              ? " Finished maps from Tempus Plaza are still loading."
-              : " Tempus Plaza finished maps were unavailable, so a suggestion may already be completed."
-        }`,
-      );
-    } else {
-      const usual = usualGroup(records, jumpClass);
-      let detail = `Finished ${label} maps put the comfortable tier at ${selected.established}${
-        usual ? `, and the usual group is ${usual}` : ""
-      }. Suggestions stay at tier ${selected.cap} and below.`;
-      if (goal === "points") {
-        detail += " Point values use the Tempus Plaza calculator for the usual group on that tier.";
-        if (recommendResult.gap != null && recommendResult.gap > 0) {
-          detail += ` About ${Math.round(recommendResult.gap).toLocaleString()} points remain to the chosen target.`;
-        }
-      }
-      detail +=
-        finishedFilter == null
-          ? " Finished maps stay visible."
-          : finishedFilter === "exclude"
-            ? " Finished maps are hidden."
-            : " Only finished maps are shown.";
-      setRecommendDetail(detail);
+    let detail =
+      "Recommend only tracks a points target and to-do totals. Map filters (tiers, ratings, tags) still control the list.";
+    if (usual) detail += ` Usual finished group: ${usual}.`;
+    if (gap != null && gap > 0) {
+      detail += ` About ${Math.round(gap).toLocaleString()} points remain to the chosen target.`;
+    }
+    detail +=
+      finishedFilter == null
+        ? " Finished maps stay visible."
+        : finishedFilter === "exclude"
+          ? " Finished maps are hidden."
+          : " Only finished maps are shown.";
+    if (recordsState === "loading") {
+      detail += " Finished maps from Tempus Plaza are still loading.";
     }
     setRecommendStatus(sentence);
-  }, [player, recommendResult, recommendOn, records, jumpClass, recordsState, finishedFilter, goal]);
+    setRecommendDetail(detail);
+  }, [player, recommendResult, recommendOn, recordsState, finishedFilter]);
 
   function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
@@ -734,7 +629,11 @@ export function MapsGallery() {
     if (!matchesTriValue(m.solRating, solRatings)) return false;
     if (!matchesTriValue(m.demRating, demRatings)) return false;
     if (!matchesIntendedClass(m.intendedClass, intendedSol, intendedDem)) return false;
-    if (recommendNames && !recommendNames[m.name]) return false;
+    if (recommendOn && finishedFilter) {
+      const done = !!finishByMap[m.name];
+      if (finishedFilter === "include" && !done) return false;
+      if (finishedFilter === "exclude" && done) return false;
+    }
     if (includeTags && !matchesTags(m.tags, plazaTags, plazaTagsExclude)) return false;
     return true;
   }
@@ -753,7 +652,9 @@ export function MapsGallery() {
     intendedDem,
     plazaTags,
     plazaTagsExclude,
-    recommendNames,
+    recommendOn,
+    finishedFilter,
+    finishByMap,
   ]);
 
   const tagCounts = useMemo(() => {
@@ -780,7 +681,9 @@ export function MapsGallery() {
     demRatings,
     intendedSol,
     intendedDem,
-    recommendNames,
+    recommendOn,
+    finishedFilter,
+    finishByMap,
   ]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -802,14 +705,13 @@ export function MapsGallery() {
     intendedDem,
     plazaTags,
     plazaTagsExclude,
-    recommendNames,
-    goal,
+    recommendOn,
     finishedFilter,
   ]);
 
   // Load Tempus points at the chosen Points target (title band or custom rank).
   useEffect(() => {
-    if (!recommendOn || goal !== "points" || !player) {
+    if (!recommendOn || !player) {
       setTargetBoundary(null);
       setTargetState("idle");
       return;
@@ -845,7 +747,7 @@ export function MapsGallery() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recommendOn, goal, player, jumpClass, titleTarget, customRank, recommendResult?.rank]);
+  }, [recommendOn, player, jumpClass, titleTarget, customRank, recommendResult?.rank]);
 
   useEffect(() => {
     let cancelled = false;
@@ -954,12 +856,17 @@ export function MapsGallery() {
 
   const suggestPointsByMap = useMemo(() => {
     const out: Record<string, number> = Object.create(null);
-    if (!recommendResult) return out;
-    for (const item of recommendResult.selected.items) {
-      if (typeof item.points === "number") out[item.map.name] = item.points;
+    if (!recommendOn) return out;
+    for (const map of maps) {
+      if (finishByMap[map.name]) continue;
+      const pts = estimateMapPoints(map, jumpClass, records);
+      if (typeof pts === "number") out[map.name] = pts;
+    }
+    for (const item of improvements) {
+      if (item.gain > 0) out[item.map.name] = item.gain;
     }
     return out;
-  }, [recommendResult]);
+  }, [recommendOn, maps, jumpClass, records, finishByMap, improvements]);
 
   const todoPoints = todoList.reduce((sum, item) => sum + item.points, 0);
   const remainingGap =
@@ -1090,25 +997,6 @@ export function MapsGallery() {
               </button>
             </div>
             <div className="seg" style={{ marginTop: "0.4rem" }}>
-              {(
-                [
-                  ["practice", "Practice"],
-                  ["improve", "Step up"],
-                  ["points", "Points"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`seg-btn${goal === id ? " active" : ""}`}
-                  onClick={() => {
-                    setGoal(id);
-                    setRecommendOn(true);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
               <button
                 type="button"
                 className={`seg-btn finished-filter-btn${triClassName(finishedFilter || undefined)}`}
@@ -1126,7 +1014,7 @@ export function MapsGallery() {
           </>
         )}
 
-        {recommendOn && goal === "points" && player && (
+        {recommendOn && player && (
           <div className="points-target-panel" style={{ marginTop: "0.65rem" }}>
             <div className="toolbar" style={{ flexWrap: "wrap", gap: "0.45rem" }}>
               <label className="muted" style={{ fontSize: "0.85rem" }}>
@@ -1429,7 +1317,7 @@ export function MapsGallery() {
 
                 {note && <span className="map-card-finish">{note}</span>}
                 {dateLabel && <span className="map-card-date">Date Added: {dateLabel}</span>}
-                {recommendOn && goal === "points" && (
+                {recommendOn && (
                   <span className="map-card-todo-row">
                     {todoList.some((t) => t.name === m.name) ? (
                       <button
@@ -1490,7 +1378,7 @@ export function MapsGallery() {
       )}
 
       {!busy && !filtered.length && (
-        <p className="muted">{recommendOn ? "No maps match this recommendation and filters." : "No maps match these filters."}</p>
+        <p className="muted">No maps match these filters.</p>
       )}
 
       {selectedRow && (
