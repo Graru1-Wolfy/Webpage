@@ -290,6 +290,14 @@ function normalizeServerAddress(value) {
   return parts[0] + ":" + port;
 }
 
+function decodePlayerPathName(encoded) {
+  try {
+    return decodeURIComponent(String(encoded || "").replace(/\+/g, " ")).trim();
+  } catch (error) {
+    return "";
+  }
+}
+
 function parseGameTrackerHtml(html) {
   if (typeof html !== "string" || !html) return null;
   var mapMatch = html.match(/id="HTML_curr_map"[^>]*>\s*([^<\s]+)/i);
@@ -299,12 +307,24 @@ function parseGameTrackerHtml(html) {
   var players = playersMatch ? wholeNumber(Number(String(playersMatch[1]).trim()), 0, 128) : null;
   var maxPlayers = maxMatch ? wholeNumber(Number(String(maxMatch[1]).trim()), 0, 128) : null;
   var roster = [];
-  var rosterBlock = html.match(/id="HTML_online_players">([\s\S]*?)(?:id="HTML_|<div class="blocknew(?!666)|$)/i);
-  var chunk = rosterBlock ? rosterBlock[1] : "";
-  var nameRe = /\/player\/[^\"']+\/[^\"']*\"[^>]*>\s*([^<]+)\s*</gi;
+  // Real GameTracker wraps the online table in `<div class="blocknew blocknew666">`.
+  // An older stop on `blocknew` cut the roster to empty whitespace before that div.
+  // Prefer the ONLINE PLAYERS section and stop before TOP 10 (online+offline) history.
+  var start = html.search(/id=["']HTML_online_players["']/i);
+  var chunk = "";
+  if (start >= 0) {
+    var from = html.slice(start);
+    var stopAt = from.search(/TOP\s*10\s*PLAYERS/i);
+    chunk = stopAt >= 0 ? from.slice(0, stopAt) : from.slice(0, 120000);
+  }
+  var nameRe = /\/player\/([^\"'\/]+)\/[^\"']*\"[^>]*>\s*([^<]*?)\s*</gi;
   var hit;
   while ((hit = nameRe.exec(chunk)) && roster.length < 64) {
-    var name = decodeBasicEntities(hit[1]);
+    var name = decodeBasicEntities(hit[2]);
+    if (!name || /&[a-zA-Z]+;/.test(name)) {
+      var fromPath = decodeBasicEntities(decodePlayerPathName(hit[1]));
+      if (fromPath) name = fromPath;
+    }
     if (name) roster.push({ name: name.slice(0, 64) });
   }
   if (players == null && !map && !roster.length) return null;

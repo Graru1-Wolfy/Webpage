@@ -173,12 +173,18 @@ var academy = await handleRequest(
   function (url) {
     var target = String(url);
     if (target !== "https://www.gametracker.com/server_info/185.107.97.9:27015/") throw new Error("unexpected " + target);
+    // Mirror real GameTracker markup: online roster lives inside blocknew666;
+    // TOP 10 is a separate historical table that must not pollute the live roster.
     return Promise.resolve(new Response(
       '<span id="HTML_num_players">2</span>/<span id="HTML_max_players">24</span>' +
         '<div id="HTML_curr_map">jump_academy2_rc9a</div>' +
         '<div id="HTML_online_players">' +
-        '<a href="/player/Alpha/185.107.97.9:27015/">Alpha</a>' +
-        '<a href="/player/Beta/185.107.97.9:27015/">Beta</a>' +
+        '<div class="blocknew blocknew666"><div class="blocknewhdr">ONLINE PLAYERS</div>' +
+        '<a href="/player/Alpha/185.107.97.9:27015/">\n\t\tAlpha\n\t</a>' +
+        '<a href="/player/Jalape%C3%B1o/185.107.97.9:27015/">Jalape&ntilde;o</a>' +
+        "</div></div>" +
+        '<div class="blocknew blocknew666"><div class="blocknewhdr">TOP 10 PLAYERS</div>' +
+        '<a href="/player/GhostOffline/185.107.97.9:27015/">GhostOffline</a>' +
         "</div>",
       { status: 200, headers: { "Content-Type": "text/html" } }
     ));
@@ -188,7 +194,12 @@ var academyBody = await academy.json();
 assert("academy status 200", academy.status === 200);
 assert("academy dedupes addresses", Array.isArray(academyBody.servers) && academyBody.servers.length === 1);
 assert("academy map", academyBody.servers[0].map === "jump_academy2_rc9a");
-assert("academy roster", academyBody.servers[0].playerList.length === 2 && academyBody.servers[0].playerList[0].name === "Alpha");
+assert(
+  "academy roster",
+  academyBody.servers[0].playerList.length === 2 &&
+    academyBody.servers[0].playerList[0].name === "Alpha" &&
+    academyBody.servers[0].playerList[1].name === "Jalapeño"
+);
 assert("academy query", academyBody.query === "gametracker-server_info");
 
 if (!failed) console.log("relay checks passed");
