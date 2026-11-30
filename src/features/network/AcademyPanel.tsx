@@ -286,7 +286,7 @@ export function AcademyPanel() {
                   </tr>
                   {open && (
                     <ServerRosterExpand
-                      mapLabel={mapLabel}
+                      mapName={!unavailable && live.online ? live.map || "" : ""}
                       players={unavailable ? null : live.playerList || []}
                       unavailable={unavailable || !live.online}
                       unavailableReason={

@@ -443,15 +443,42 @@ a.seg-btn {
   padding: 0.75rem 0.9rem 0.9rem 1.6rem;
 }
 
-.expand-map-name {
-  font-family: var(--font-title);
-  font-weight: 700;
-  font-size: 1.05rem;
-  letter-spacing: -0.02em;
+.server-expand-panel.has-map-card {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: 0.85rem 1.1rem;
+  align-items: start;
+}
+
+.server-expand-map {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.server-expand-map-card {
+  cursor: pointer;
+}
+
+.server-expand-map-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.server-expand-roster {
+  min-width: 0;
 }
 
 .expand-players-table {
   max-width: 520px;
+}
+
+@media (max-width: 720px) {
+  .server-expand-panel.has-map-card {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card-grid {

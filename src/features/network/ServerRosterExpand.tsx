@@ -1,3 +1,5 @@
+import { ServerExpandMapCard } from "./ServerExpandMapCard";
+
 export type LiveRosterPlayer = {
   name: string;
   score?: number;
@@ -5,7 +7,8 @@ export type LiveRosterPlayer = {
 };
 
 type Props = {
-  mapLabel: string;
+  /** Live map name for the expand map card. Empty / placeholders skip the card. */
+  mapName?: string | null;
   players: LiveRosterPlayer[] | null;
   /** True when live roster/map status could not be fetched. */
   unavailable?: boolean;
@@ -14,55 +17,54 @@ type Props = {
 };
 
 export function ServerRosterExpand({
-  mapLabel,
+  mapName = "",
   players,
   unavailable = false,
   unavailableReason = "Unable to get live server data.",
   colSpan,
 }: Props) {
   const list = Array.isArray(players) ? players : [];
+  const showMapCard = !unavailable && !!String(mapName || "").trim() && String(mapName) !== "—";
+
   return (
     <tr className="server-expand-row">
       <td colSpan={colSpan}>
-        <div className="server-expand-panel">
-          <div className="expand-map">
-            <span className="muted" style={{ fontSize: "0.8rem" }}>
-              Active map
-            </span>
-            <span className="expand-map-name">{unavailable ? "Unable to get" : mapLabel || "—"}</span>
-          </div>
-          {unavailable ? (
-            <p className="muted" style={{ margin: "0.65rem 0 0", fontSize: "0.88rem" }}>
-              {unavailableReason}
-            </p>
-          ) : list.length > 0 ? (
-            <table className="dense-table expand-players-table" style={{ marginTop: "0.65rem" }}>
-              <thead>
-                <tr>
-                  <th>Player</th>
-                  {list.some((p) => p.score != null) ? <th>Score</th> : null}
-                  {list.some((p) => p.duration != null) ? <th>Time</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((p, i) => (
-                  <tr key={`${p.name}-${i}`}>
-                    <td>{p.name}</td>
-                    {list.some((row) => row.score != null) ? (
-                      <td>{p.score != null ? p.score : "—"}</td>
-                    ) : null}
-                    {list.some((row) => row.duration != null) ? (
-                      <td className="muted">{formatDuration(p.duration) || "—"}</td>
-                    ) : null}
+        <div className={`server-expand-panel${showMapCard ? " has-map-card" : ""}`}>
+          {showMapCard && <ServerExpandMapCard mapName={String(mapName)} />}
+          <div className="server-expand-roster">
+            {unavailable ? (
+              <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
+                {unavailableReason}
+              </p>
+            ) : list.length > 0 ? (
+              <table className="dense-table expand-players-table">
+                <thead>
+                  <tr>
+                    <th>Player</th>
+                    {list.some((p) => p.score != null) ? <th>Score</th> : null}
+                    {list.some((p) => p.duration != null) ? <th>Time</th> : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="muted" style={{ margin: "0.65rem 0 0", fontSize: "0.88rem" }}>
-              No players on this server right now.
-            </p>
-          )}
+                </thead>
+                <tbody>
+                  {list.map((p, i) => (
+                    <tr key={`${p.name}-${i}`}>
+                      <td>{p.name}</td>
+                      {list.some((row) => row.score != null) ? (
+                        <td>{p.score != null ? p.score : "—"}</td>
+                      ) : null}
+                      {list.some((row) => row.duration != null) ? (
+                        <td className="muted">{formatDuration(p.duration) || "—"}</td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
+                No players on this server right now.
+              </p>
+            )}
+          </div>
         </div>
       </td>
     </tr>

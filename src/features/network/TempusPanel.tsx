@@ -297,7 +297,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
                       </tr>
                       {open && (
                         <ServerRosterExpand
-                          mapLabel={live ? mapLabel : "Unable to get"}
+                          mapName={live ? mapLabel : ""}
                           players={live ? roster || [] : null}
                           unavailable={!live}
                           unavailableReason="Unable to get live status from Tempus for this server."
