@@ -85,7 +85,6 @@ const RATINGS = [1, 2, 3, 4] as const;
 const PAGE_SIZE = 24;
 const RANK_CHOICES = rankChoices();
 
-type FinishedMode = "all" | "hide" | "only";
 type TodoItem = { name: string; points: number };
 
 type RankBoundary = {
@@ -316,8 +315,8 @@ export function MapsGallery() {
 
   const [recommendOn, setRecommendOn] = useState(false);
   const [goal, setGoal] = useState<SuggestGoal>("practice");
-  const [finishedMode, setFinishedMode] = useState<FinishedMode>("all");
-  const [tierCapChoice, setTierCapChoice] = useState<number | null>(null);
+  /** null = show finished with the rest; include = finished only; exclude = hide finished */
+  const [finishedFilter, setFinishedFilter] = useState<Tri | null>(null);
   const [recommendClass, setRecommendClass] = useState<JumpClass>("soldier");
   const [titleTarget, setTitleTarget] = useState<number | null>(null);
   const [customRank, setCustomRank] = useState("");
@@ -374,7 +373,6 @@ export function MapsGallery() {
     setRecords(null);
     setPlazaRanks(null);
     setRecordsState("loading");
-    setTierCapChoice(null);
     setTodoList([]);
     setTitleTarget(null);
     setCustomRank("");
@@ -569,7 +567,7 @@ export function MapsGallery() {
     const title = titleFromRank(rank).title;
     const source = plazaStanding ? "Tempus Plaza" : "the Tempus profile";
     const catalog = maps as CatalogMap[];
-    const includeFinished = finishedMode !== "hide";
+    const includeFinished = finishedFilter !== "exclude";
 
     if (recordsState === "ready" && records && establishedTier(records, jumpClass) > 0) {
       let selected = selectSuggestions(catalog, {
@@ -577,13 +575,13 @@ export function MapsGallery() {
         goal,
         records,
         plazaMaps,
-        maxTier: tierCapChoice,
+        maxTier: null,
         gap,
         limit: 2000,
         includeFinished,
         improvements,
       });
-      if (finishedMode === "only") {
+      if (finishedFilter === "include") {
         selected = {
           ...selected,
           items: selected.items.filter((item) => item.finished || item.improve),
@@ -597,8 +595,8 @@ export function MapsGallery() {
     const items = catalog
       .filter((map) => {
         const isFinished = !!finished?.[map.name];
-        if (finishedMode === "hide" && isFinished) return false;
-        if (finishedMode === "only" && !isFinished) return false;
+        if (finishedFilter === "exclude" && isFinished) return false;
+        if (finishedFilter === "include" && !isFinished) return false;
         const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
         if (!tier) return false;
         return tier >= band.min && tier <= band.max;
@@ -640,8 +638,7 @@ export function MapsGallery() {
     maps,
     plazaMaps,
     goal,
-    tierCapChoice,
-    finishedMode,
+    finishedFilter,
     improvements,
     targetBoundary,
     targetState,
@@ -691,9 +688,9 @@ export function MapsGallery() {
             : `tiers ${band.min}–${band.max}`;
       sentence += ` Suggested ${tierText}.`;
       const finishedNote =
-        finishedMode === "all"
+        finishedFilter == null
           ? " Finished maps stay visible."
-          : finishedMode === "hide"
+          : finishedFilter === "exclude"
             ? " Finished maps are hidden."
             : " Only finished maps are shown.";
       setRecommendDetail(
@@ -717,15 +714,15 @@ export function MapsGallery() {
         }
       }
       detail +=
-        finishedMode === "all"
+        finishedFilter == null
           ? " Finished maps stay visible."
-          : finishedMode === "hide"
+          : finishedFilter === "exclude"
             ? " Finished maps are hidden."
             : " Only finished maps are shown.";
       setRecommendDetail(detail);
     }
     setRecommendStatus(sentence);
-  }, [player, recommendResult, recommendOn, records, jumpClass, recordsState, finishedMode, goal]);
+  }, [player, recommendResult, recommendOn, records, jumpClass, recordsState, finishedFilter, goal]);
 
   function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
@@ -807,7 +804,7 @@ export function MapsGallery() {
     plazaTagsExclude,
     recommendNames,
     goal,
-    finishedMode,
+    finishedFilter,
   ]);
 
   // Load Tempus points at the chosen Points target (title band or custom rank).
@@ -1015,7 +1012,6 @@ export function MapsGallery() {
   }
 
   const selectedRow = maps.find((m) => m.name === selected) || null;
-  const established = recommendResult?.selected.established || 0;
 
   return (
     <div className="maps-gallery surface-dense">
@@ -1113,49 +1109,21 @@ export function MapsGallery() {
                   {label}
                 </button>
               ))}
-              {(
-                [
-                  ["all", "Show finished"],
-                  ["hide", "Hide finished"],
-                  ["only", "Finished only"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`seg-btn${finishedMode === id ? " active" : ""}`}
-                  onClick={() => setFinishedMode(id)}
-                >
-                  {label}
-                </button>
-              ))}
+              <button
+                type="button"
+                className={`seg-btn finished-filter-btn${triClassName(finishedFilter || undefined)}`}
+                title="Finished: shown → finished only → hidden → shown"
+                aria-pressed={finishedFilter === "include"}
+                onClick={() => setFinishedFilter((prev) => cycleTriFlag(prev))}
+              >
+                {finishedFilter == null
+                  ? "Finished shown"
+                  : finishedFilter === "include"
+                    ? "Finished only"
+                    : "Finished hidden"}
+              </button>
             </div>
           </>
-        )}
-
-        {recommendOn && recommendResult?.kind === "rich" && established > 0 && (
-          <div className="toolbar" style={{ marginTop: "0.55rem" }}>
-            <span className="muted" style={{ fontSize: "0.85rem" }}>
-              Tier cap
-            </span>
-            <button
-              type="button"
-              className={`filter-btn${tierCapChoice == null ? " active" : ""}`}
-              onClick={() => setTierCapChoice(null)}
-            >
-              Auto
-            </button>
-            {Array.from({ length: Math.min(10, established + 2) }, (_, i) => i + 1).map((tier) => (
-              <button
-                key={tier}
-                type="button"
-                className={`filter-btn${tierCapChoice === tier ? " active" : ""}`}
-                onClick={() => setTierCapChoice(tier)}
-              >
-                T{tier}
-              </button>
-            ))}
-          </div>
         )}
 
         {recommendOn && goal === "points" && player && (

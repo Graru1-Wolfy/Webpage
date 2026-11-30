@@ -645,9 +645,16 @@ a.seg-btn {
 
 .tier-badge.filter-exclude,
 .rating-badge.filter-exclude,
-.intended-class-btn.filter-exclude {
+.intended-class-btn.filter-exclude,
+.seg-btn.filter-exclude,
+.finished-filter-btn.filter-exclude {
   opacity: 1;
   box-shadow: 0 0 0 2px #d64545;
+}
+
+.seg-btn.filter-include,
+.finished-filter-btn.filter-include {
+  box-shadow: 0 0 0 2px #3dba6f;
 }
 
 .tag-pill.filter-include {
