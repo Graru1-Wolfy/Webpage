@@ -166,53 +166,5 @@ var badGroup = await handleRequest(
 );
 assert("group time rejects an unknown class", badGroup.status === 400);
 
-var kvStore = Object.create(null);
-var snapshotEnv = {
-  SNAPSHOTS: {
-    get: function (key) { return Promise.resolve(kvStore[key] || null); },
-    put: function (key, value) { kvStore[key] = value; return Promise.resolve(); }
-  }
-};
-var snapRes = await handleRequest(
-  request("GET", "https://relay.example/servers/tempus", "https://graru1-wolfy.github.io"),
-  function (url) {
-    if (String(url) !== "https://tempus2.xyz/api/v0/servers/statusList") throw new Error("unexpected " + url);
-    return jsonResponse([
-      {
-        server_info: { name: "A", ipAddr: "1.1.1.1", port: 27015, hidden: false, country: "US" },
-        game_info: { hostname: "A live", currentMap: "jump_beef", playerCount: 1, maxPlayers: 24, users: [{ name: "alice", steamid: "STEAM" }] }
-      },
-      {
-        server_info: { name: "B", ipAddr: "2.2.2.2", port: 27015, hidden: false },
-        game_info: { hostname: "B live", currentMap: "jump_apex", playerCount: 0, maxPlayers: 24, users: [] }
-      },
-      {
-        server_info: { name: "C", ipAddr: "3.3.3.3", port: 27015, hidden: false },
-        game_info: null
-      },
-      {
-        server_info: { name: "D", ipAddr: "4.4.4.4", port: 27015, hidden: false },
-        game_info: { hostname: "D", currentMap: "jump_x", playerCount: 0, maxPlayers: 24, users: [] }
-      },
-      {
-        server_info: { name: "E", ipAddr: "5.5.5.5", port: 27015, hidden: false },
-        game_info: { hostname: "E", currentMap: "jump_y", playerCount: 0, maxPlayers: 24, users: [] }
-      },
-      {
-        server_info: { name: "hidden", ipAddr: "9.9.9.9", port: 27015, hidden: true },
-        game_info: { hostname: "nope", currentMap: "jump_z", playerCount: 1, maxPlayers: 24, users: [{ name: "secret" }] }
-      }
-    ]);
-  },
-  snapshotEnv
-);
-var snap = await snapRes.json();
-assert("tempus snapshot status", snapRes.status === 200);
-assert("tempus snapshot caches", snapRes.headers.get("Cache-Control") === "public, max-age=60");
-assert("tempus snapshot size", Array.isArray(snap.servers) && snap.servers.length === 5);
-assert("tempus roster names only", snap.servers[0].playerList[0].name === "alice" && JSON.stringify(snap).indexOf("STEAM") === -1);
-assert("tempus drops hidden", JSON.stringify(snap).indexOf("9.9.9.9") === -1);
-assert("tempus stores kv", typeof kvStore["tempus-servers"] === "string");
-
 if (!failed) console.log("relay checks passed");
 process.exitCode = failed;

@@ -10,9 +10,9 @@ Their trademarks, content, and terms remain with their respective owners.
 |---------|-----------------|------|
 | **Tempus Network** (`tempus2.xyz`) | Live servers, maps, ranks, player stats (`/api/v0`) | https://tempus2.xyz/ |
 | **Tempus Plaza** (`tempusplaza.com` / `api.tempusplaza.com`) | Map backgrounds; catalog/records via Jump HUB Plaza relay | https://tempusplaza.com/ |
-| **Jump HUB Plaza relay** (Cloudflare Worker `tf2-hub-plaza-relay`) | Proxies Plaza maps + player records; cron-refreshes Tempus server roster snapshots into KV | `relay/` in this repo |
+| **Jump HUB Plaza relay** (Cloudflare Worker `tf2-hub-plaza-relay`) | Proxies Plaza maps + player records for github.io / localhost CORS | `relay/` in this repo |
 | **YouTube** | Embedded WR videos (iframe) when a video ID is available | https://www.youtube.com/ |
-| **Steam** | `steam://connect/…` join links; A2S server query snapshots for rosters | https://store.steampowered.com/ |
+| **Steam** | `steam://connect/…` join links for Tempus / Academy servers | https://store.steampowered.com/ |
 | **Jump Academy** | Community jump servers (listed under Servers → Academy) | Community Discord / Steam group |
 | **Jump Fortress** | Curated events (`public/data/jumpfortress-events.json`) | Community Discord |
 

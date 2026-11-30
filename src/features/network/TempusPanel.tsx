@@ -4,12 +4,13 @@ import {
   connectHost,
   getRanks,
   getServers,
+  hasLiveGameInfo,
   livePlayerCount,
+  liveRosterPlayers,
   parseServerKind,
   steamConnect,
   type TempusServer,
 } from "../../lib/tempusClient";
-import { a2sByAddress, loadTempusServerSnapshot, type A2sSnapshot } from "../../lib/a2sSnapshot";
 import { formatPoints, formatRank, getCachedStats, loadStoredId, subscribeProfile } from "../../lib/profileStore";
 import { cmpNum, cmpStr, sortIndicator, toggleSort, type SortDir } from "../../lib/tableSort";
 import { MapsGallery } from "./MapsGallery";
@@ -29,16 +30,19 @@ function serverName(s: TempusServer) {
 }
 
 function serverMap(s: TempusServer) {
+  if (!hasLiveGameInfo(s)) return "Unable to get";
   return s.game_info?.currentMap || s.current_map || s.map || "—";
 }
 
 function players(s: TempusServer) {
+  if (!hasLiveGameInfo(s)) return "Unable to get";
   const n = s.game_info?.playerCount ?? s.player_count ?? 0;
   const max = s.game_info?.maxPlayers ?? s.max_players;
   return max != null ? `${n}/${max}` : String(n);
 }
 
 function playerCount(s: TempusServer) {
+  if (!hasLiveGameInfo(s)) return -1;
   return Number(s.game_info?.playerCount ?? s.player_count ?? 0) || 0;
 }
 
@@ -57,7 +61,6 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
     setParams(nextParams, { replace: true });
   };
   const [servers, setServers] = useState<TempusServer[]>([]);
-  const [a2sSnap, setA2sSnap] = useState<A2sSnapshot | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [ranks, setRanks] = useState<Array<{ rank?: number; name?: string; points?: number; id?: number }>>([]);
   const [error, setError] = useState<string | null>(null);
@@ -75,8 +78,6 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
     rank_info?: { rank?: number; points?: number; total?: number };
   } | null);
 
-  const a2sMap = useMemo(() => a2sByAddress(a2sSnap), [a2sSnap]);
-
   useEffect(() => {
     return subscribeProfile(() => {
       setProfileId(loadStoredId());
@@ -88,11 +89,9 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const [list, snap] = await Promise.all([getServers(), loadTempusServerSnapshot()]);
-      setServers(list);
-      setA2sSnap(snap);
+      setServers(await getServers());
     } catch {
-      setError("Could not reach Tempus servers API. Try again or open tempus2.xyz.");
+      setError("Unable to get live Tempus server data. Try again or open tempus2.xyz.");
     } finally {
       setBusy(false);
     }
@@ -124,14 +123,12 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
   const filteredServers = useMemo(() => {
     const q = query.toLowerCase();
     const list = servers
-      .filter((s) => s.game_info && !s.server_info?.hidden)
+      .filter((s) => !s.server_info?.hidden)
       .filter((s) => {
         const name = serverName(s).toLowerCase();
         const map = serverMap(s).toLowerCase();
-        const addr = connectHost(s) || "";
-        const roster = a2sMap.get(addr);
-        const rosterHit =
-          q && roster?.playerList?.some((p) => p.name.toLowerCase().includes(q));
+        const roster = liveRosterPlayers(s) || [];
+        const rosterHit = q && roster.some((p) => p.name.toLowerCase().includes(q));
         if (q && !name.includes(q) && !map.includes(q) && !rosterHit) return false;
         const k = parseServerKind(serverName(s));
         if (kind !== "all" && k !== kind) return false;
@@ -145,10 +142,13 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
         return cmpStr(parseServerKind(serverName(a)), parseServerKind(serverName(b)), sortDir);
       }
       if (sortKey === "map") return cmpStr(serverMap(a), serverMap(b), sortDir);
+      const liveA = hasLiveGameInfo(a) ? 1 : 0;
+      const liveB = hasLiveGameInfo(b) ? 1 : 0;
+      if (liveB !== liveA) return liveB - liveA;
       return cmpNum(playerCount(a), playerCount(b), sortDir);
     });
     return list;
-  }, [servers, query, kind, populatedOnly, a2sMap, sortKey, sortDir]);
+  }, [servers, query, kind, populatedOnly, sortKey, sortDir]);
 
   const selfRankRow = useMemo(() => {
     if (!profileId || !profileStats) return null;
@@ -231,8 +231,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
               Refresh
             </button>
             <span className="muted">
-              {filteredServers.length} servers · {livePlayerCount(filteredServers)} players
-              {a2sSnap?.retrieved ? ` · roster ${a2sSnap.retrieved}` : ""}
+              {filteredServers.length} servers · {livePlayerCount(filteredServers)} players · live
             </span>
           </div>
           <div className="panel" style={{ overflowX: "auto" }}>
@@ -263,9 +262,10 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
                   const connect = steamConnect(s);
                   const addr = connectHost(s);
                   const rowKey = addr || String(s.id ?? i);
-                  const a2s = addr ? a2sMap.get(addr) : undefined;
                   const open = expanded === rowKey;
-                  const mapLabel = serverMap(s) !== "—" ? serverMap(s) : a2s?.map || "—";
+                  const live = hasLiveGameInfo(s);
+                  const mapLabel = serverMap(s);
+                  const roster = liveRosterPlayers(s);
                   return (
                     <Fragment key={rowKey}>
                       <tr
@@ -283,11 +283,6 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
                         <td>
                           <span className="server-caret" aria-hidden />
                           {serverName(s)}
-                          {a2s?.password ? (
-                            <span className="badge" style={{ marginLeft: "0.4rem" }}>
-                              pw
-                            </span>
-                          ) : null}
                         </td>
                         <td className={`kind-${k}`}>{k}</td>
                         <td>{mapLabel}</td>
@@ -302,9 +297,10 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
                       </tr>
                       {open && (
                         <ServerRosterExpand
-                          mapLabel={mapLabel}
-                          a2s={a2s}
-                          retrieved={a2sSnap?.retrieved}
+                          mapLabel={live ? mapLabel : "Unable to get"}
+                          players={live ? roster || [] : null}
+                          unavailable={!live}
+                          unavailableReason="Unable to get live status from Tempus for this server."
                           colSpan={5}
                         />
                       )}

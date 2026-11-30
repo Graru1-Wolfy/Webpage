@@ -26,18 +26,16 @@ When you use Maps, Servers, profile lookup, or related features, **your browser*
 | **Jump HUB Plaza relay** (`tf2-hub-plaza-relay.*.workers.dev`) | Tempus player ID (POST body) for records/ranks; empty body for the public maps catalog. Cloudflare Workers processes the request and fetches Plaza server-side. | CORS-safe Plaza maps + completions |
 | **Tempus Plaza** (`api.tempusplaza.com`, `tempusplaza.com`) | Contacted **by the relay** (not directly by the browser for catalog/records). Browser may still load map background images from `tempusplaza.com`. | Map catalog, WR metadata, backgrounds |
 | **YouTube** | Embed/watch requests for WR video IDs | Video playback |
-| **Google Fonts / cdnjs** | Font and CodeMirror asset requests | UI fonts & CFG editor |
-| **tf2huds CDN** | Image URLs for HUD previews | Tools → HUDs |
-| **Fancy BCheck** (`bjorn-martinsson.github.io`) | Height shard downloads (`*.bin.gz`) when you search a floor height in Tools → Bounce | Full LIS bounce DB |
+| **Google Fonts** | Font asset requests | UI fonts |
 | **Steam client** | Local `steam://` connect URLs when you click Join | Join Tempus / Academy servers |
 
-Jump Academy and Tempus **roster** details on Servers are **not** queried from your browser. A scheduled GitHub Action runs Steam **A2S_INFO** + **A2S_PLAYER** (same protocol as the in-game server browser) and publishes `public/data/jump-academy.json` and `public/data/tempus-a2s.json`. Tempus live map/player counts still come from the Tempus API; A2S adds expandable player names and password flags.
+Tempus **server lists and rosters** come live from the Tempus API in your browser (`/servers/statusList`, including public player names when Tempus provides them). Jump Academy has no public live status API; the Academy tab shows a curated directory and marks map/players/roster as Unable to get.
 
 Jump HUB does not set its own analytics cookies. Embedded YouTube and other third-party sites may set their own cookies or use similar tech under **their** policies.
 
 ## Plaza relay
 
-Plaza’s API blocks most browser Origins. Jump HUB uses a small Cloudflare Worker (`tf2-hub-plaza-relay` on `confusion-quartz.workers.dev`) that allows `https://graru1-wolfy.github.io` and local `http://localhost` / `127.0.0.1`. The worker does not store player lookups (no KV/D1/cache bindings). Source: `relay/` in this repository.
+Plaza’s API blocks most browser Origins. Jump HUB uses a small Cloudflare Worker (`tf2-hub-plaza-relay` on `confusion-quartz.workers.dev`) that allows `https://graru1-wolfy.github.io` and local `http://localhost` / `127.0.0.1`. The worker does not store player lookups or server snapshots (no KV/D1/cache bindings). Source: `relay/` in this repository.
 
 The **map catalog itself loads from Tempus** without the relay. The relay only enriches Plaza gameplay tags. Browser extensions such as **NoScript** often block `*.workers.dev`; allow `confusion-quartz.workers.dev` if you want those tags.
 

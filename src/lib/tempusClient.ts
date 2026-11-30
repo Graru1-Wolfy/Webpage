@@ -161,9 +161,29 @@ export type TempusServer = {
     currentMap?: string;
     playerCount?: number;
     maxPlayers?: number;
-  };
+    hostname?: string;
+    users?: Array<{ name?: string; id?: number; steamid?: string }>;
+  } | null;
   [key: string]: unknown;
 };
+
+/** Live roster names from Tempus statusList (no Steamids exposed in UI). */
+export function liveRosterPlayers(server: TempusServer): Array<{ name: string }> | null {
+  const users = server.game_info?.users;
+  if (!Array.isArray(users)) return null;
+  const list: Array<{ name: string }> = [];
+  for (const user of users) {
+    const name = String(user?.name || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (name) list.push({ name: name.slice(0, 64) });
+  }
+  return list;
+}
+
+export function hasLiveGameInfo(server: TempusServer): boolean {
+  return !!server.game_info && typeof server.game_info === "object";
+}
 
 export async function getServers(): Promise<TempusServer[]> {
   const data = (await api("servers/statusList")) as TempusServer[];

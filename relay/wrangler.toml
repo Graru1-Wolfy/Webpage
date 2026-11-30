@@ -3,14 +3,7 @@ main = "worker.mjs"
 compatibility_date = "2026-11-30"
 workers_dev = true
 
-# Public Tempus server snapshots only (maps/rosters from Tempus HTTP).
-# Player-record lookups are still not stored.
-[[kv_namespaces]]
-binding = "SNAPSHOTS"
-id = "bf6742bcf2e047009e44e0bed0046c12"
-
-[triggers]
-crons = ["*/10 * * * *"]
+# Player lookups and server lists are not stored. Do not add a KV, D1, or cache binding here.
 
 [observability]
 enabled = true

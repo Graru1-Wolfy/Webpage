@@ -141,32 +141,3 @@ export async function fetchRelayGroupTimes(
   return Array.isArray(data.times) ? data.times : [];
 }
 
-export type RelayServerSnapshot = {
-  source?: string;
-  query?: string;
-  retrieved?: string;
-  note?: string;
-  servers: Array<{
-    name: string;
-    address: string;
-    map?: string;
-    players?: number;
-    maxPlayers?: number | null;
-    online?: boolean;
-    password?: boolean | null;
-    playerList?: Array<{ name: string; score?: number; duration?: number }>;
-    country?: string;
-    location?: string;
-  }>;
-};
-
-/** Tempus server map/roster snapshot from Worker KV (cron every ~10 min). */
-export async function fetchRelayTempusServers(): Promise<RelayServerSnapshot> {
-  const res = await relayFetch(
-    "/servers/tempus",
-    { method: "GET", headers: { Accept: "application/json" } },
-    20000,
-  );
-  if (!res.ok) throw new Error(`relay ${res.status}`);
-  return (await res.json()) as RelayServerSnapshot;
-}

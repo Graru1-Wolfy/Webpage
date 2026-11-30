@@ -1,21 +1,36 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { publicUrl } from "../../lib/publicUrl";
-import { loadA2sSnapshot, type A2sServerRow, type A2sSnapshot } from "../../lib/a2sSnapshot";
-import { cmpNum, cmpStr, sortIndicator, toggleSort, type SortDir } from "../../lib/tableSort";
+import { cmpStr, sortIndicator, toggleSort, type SortDir } from "../../lib/tableSort";
 import { ServerRosterExpand } from "./ServerRosterExpand";
 
-type AcademySortKey = "name" | "region" | "map" | "players";
+type AcademySortKey = "name" | "region" | "kind";
+
+type AcademySeedServer = {
+  name: string;
+  kind?: string;
+  region?: string;
+  host: string;
+  port: number;
+  mapHint?: string;
+};
 
 type AcademySeed = {
   site: string;
   cdn: string;
   discord: string;
+  notes?: string;
+  servers: AcademySeedServer[];
 };
 
 const KINDS = ["all", "dedicated", "classic", "rotation", "lounge", "pvp"] as const;
 
-function inferKind(name: string): string {
-  const n = name.toLowerCase();
+function addressOf(s: AcademySeedServer): string {
+  return `${s.host}:${s.port}`;
+}
+
+function kindOf(s: AcademySeedServer): string {
+  if (s.kind) return s.kind;
+  const n = s.name.toLowerCase();
   if (n.includes("pvp")) return "pvp";
   if (n.includes("lounge")) return "lounge";
   if (n.includes("rotation") || n.includes("top picks")) return "rotation";
@@ -24,95 +39,67 @@ function inferKind(name: string): string {
   return "other";
 }
 
-function inferRegion(server: A2sServerRow): string {
-  const name = server.name || "";
-  const location = server.location || server.country || "";
-  const hay = `${name} | ${location}`;
-  if (/US\s*East|New York|Atlanta/i.test(hay)) return "US East";
-  if (/US\s*Central|Dallas/i.test(hay)) return "US Central";
-  if (/US\s*West|Los Angeles/i.test(hay)) return "US West";
-  if (/\bEU\b|United Kingdom|London|Frankfurt|Netherlands/i.test(hay)) return "EU";
-  if (/\bAU\b|Australia|Sydney/i.test(hay)) return "AU";
-  if (/\bAsia\b|Singapore/i.test(hay)) return "Asia";
-  if (/\bKOR\b|Korea|Seoul/i.test(hay)) return "KOR";
-  return location || "Unknown";
-}
-
-function playersLabel(s: A2sServerRow): string {
-  if (!s.online) return "Offline";
-  const n = Number(s.players ?? 0);
-  const max = s.maxPlayers;
-  return max != null ? `${n}/${max}` : String(n);
-}
-
 export function AcademyPanel() {
-  const [snapshot, setSnapshot] = useState<A2sSnapshot | null>(null);
   const [seed, setSeed] = useState<AcademySeed | null>(null);
   const [region, setRegion] = useState("all");
   const [kind, setKind] = useState<(typeof KINDS)[number]>("all");
-  const [populatedOnly, setPopulatedOnly] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sortKey, setSortKey] = useState<AcademySortKey>("players");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [sortKey, setSortKey] = useState<AcademySortKey>("name");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
 
-  useEffect(() => {
+  function loadSeed() {
     setBusy(true);
     setError(null);
-    Promise.all([
-      loadA2sSnapshot("data/jump-academy.json"),
-      fetch(publicUrl("data/academy-servers.json"))
-        .then(async (r) => (r.ok ? ((await r.json()) as AcademySeed) : null))
-        .catch(() => null),
-    ])
-      .then(([snap, meta]) => {
-        if (!snap) throw new Error("snapshot");
-        setSnapshot(snap);
+    fetch(publicUrl("data/academy-servers.json"), { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error("seed");
+        return (await r.json()) as AcademySeed;
+      })
+      .then((meta) => {
+        if (!meta || !Array.isArray(meta.servers) || meta.servers.length < 3) throw new Error("seed");
         setSeed(meta);
       })
-      .catch(() => setError("Could not load Jump Academy Steam A2S snapshot."))
+      .catch(() => {
+        setSeed(null);
+        setError("Unable to get Jump Academy server directory.");
+      })
       .finally(() => setBusy(false));
+  }
+
+  useEffect(() => {
+    loadSeed();
   }, []);
 
   const regions = useMemo(() => {
-    if (!snapshot) return ["all"];
-    const set = new Set(snapshot.servers.map(inferRegion));
+    if (!seed) return ["all"];
+    const set = new Set(seed.servers.map((s) => s.region || "Unknown"));
     return ["all", ...[...set].sort()];
-  }, [snapshot]);
+  }, [seed]);
 
   const filtered = useMemo(() => {
-    if (!snapshot) return [];
-    const list = snapshot.servers.filter((s) => {
-      if (region !== "all" && inferRegion(s) !== region) return false;
-      if (kind !== "all" && inferKind(s.name) !== kind) return false;
-      if (populatedOnly && !(s.online && Number(s.players ?? 0) > 0)) return false;
+    if (!seed) return [];
+    const list = seed.servers.filter((s) => {
+      if (region !== "all" && (s.region || "Unknown") !== region) return false;
+      if (kind !== "all" && kindOf(s) !== kind) return false;
       return true;
     });
     list.sort((a, b) => {
-      if (sortKey === "name") return cmpStr(a.name || "", b.name || "", sortDir);
-      if (sortKey === "region") return cmpStr(inferRegion(a), inferRegion(b), sortDir);
-      if (sortKey === "map") return cmpStr(a.map || "", b.map || "", sortDir);
-      const ao = a.online ? 1 : 0;
-      const bo = b.online ? 1 : 0;
-      if (bo !== ao) return bo - ao;
-      return cmpNum(Number(a.players ?? 0), Number(b.players ?? 0), sortDir);
+      if (sortKey === "region") return cmpStr(a.region || "", b.region || "", sortDir);
+      if (sortKey === "kind") return cmpStr(kindOf(a), kindOf(b), sortDir);
+      return cmpStr(a.name || "", b.name || "", sortDir);
     });
     return list;
-  }, [snapshot, region, kind, populatedOnly, sortKey, sortDir]);
-
-  const onlinePlayers = useMemo(
-    () => filtered.reduce((sum, s) => sum + (s.online ? Number(s.players ?? 0) : 0), 0),
-    [filtered],
-  );
+  }, [seed, region, kind, sortKey, sortDir]);
 
   return (
     <div className="surface-dense">
       <div className="panel" style={{ marginBottom: "1rem" }}>
         <h3 style={{ marginTop: 0, fontFamily: "var(--font-title)" }}>Jump Academy Network</h3>
         <p className="muted" style={{ marginTop: 0 }}>
-          Teaching-first servers — JA2 dedicated courses, Classic + MGA, Sol/Demo rotations, Lounge.
-          Expand a row for the Steam A2S roster and active map.
+          Directory of teaching-first servers (JA2, Classic + MGA, Sol/Demo rotations, Lounge). Jump Academy
+          does not publish a live status API, so map, player count, and roster show as Unable to get.
         </p>
         <div className="toolbar">
           {seed && (
@@ -128,6 +115,9 @@ export function AcademyPanel() {
               </a>
             </>
           )}
+          <button type="button" className="btn" onClick={loadSeed}>
+            Refresh
+          </button>
         </div>
       </div>
 
@@ -154,18 +144,7 @@ export function AcademyPanel() {
             </button>
           ))}
         </div>
-        <label className="chip">
-          <input
-            type="checkbox"
-            checked={populatedOnly}
-            onChange={(e) => setPopulatedOnly(e.target.checked)}
-          />{" "}
-          Populated
-        </label>
-        <span className="muted">
-          {filtered.length} servers · {onlinePlayers} players
-          {snapshot?.retrieved ? ` · A2S ${snapshot.retrieved}` : ""}
-        </span>
+        <span className="muted">{filtered.length} servers · live status unavailable</span>
       </div>
 
       <div className="panel" style={{ overflowX: "auto" }}>
@@ -176,8 +155,7 @@ export function AcademyPanel() {
                 [
                   ["name", "Server"],
                   ["region", "Region"],
-                  ["map", "Map"],
-                  ["players", "Players"],
+                  ["kind", "Kind"],
                 ] as const
               ).map(([key, label]) => (
                 <th key={key}>
@@ -195,24 +173,26 @@ export function AcademyPanel() {
                   </button>
                 </th>
               ))}
+              <th>Map</th>
+              <th>Players</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {filtered.map((s) => {
-              const connect = `steam://connect/${s.address}`;
-              const consoleCmd = `connect ${s.address}`;
-              const open = expanded === s.address;
-              const mapLabel = s.online ? s.map || "—" : "—";
+              const addr = addressOf(s);
+              const connect = `steam://connect/${addr}`;
+              const consoleCmd = `connect ${addr}`;
+              const open = expanded === addr;
               return (
-                <Fragment key={s.address}>
+                <Fragment key={addr}>
                   <tr
                     className={`server-row${open ? " is-expanded" : ""}`}
-                    onClick={() => setExpanded(open ? null : s.address)}
+                    onClick={() => setExpanded(open ? null : addr)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        setExpanded(open ? null : s.address);
+                        setExpanded(open ? null : addr);
                       }
                     }}
                     tabIndex={0}
@@ -221,15 +201,11 @@ export function AcademyPanel() {
                     <td>
                       <span className="server-caret" aria-hidden />
                       {s.name}
-                      {s.password ? (
-                        <span className="badge" style={{ marginLeft: "0.4rem" }}>
-                          pw
-                        </span>
-                      ) : null}
                     </td>
-                    <td>{inferRegion(s)}</td>
-                    <td>{mapLabel}</td>
-                    <td>{playersLabel(s)}</td>
+                    <td>{s.region || "Unknown"}</td>
+                    <td>{kindOf(s)}</td>
+                    <td>Unable to get</td>
+                    <td>Unable to get</td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <a className="btn btn-cta" href={connect}>
                         Join
@@ -246,10 +222,11 @@ export function AcademyPanel() {
                   </tr>
                   {open && (
                     <ServerRosterExpand
-                      mapLabel={mapLabel}
-                      a2s={s}
-                      retrieved={snapshot?.retrieved}
-                      colSpan={5}
+                      mapLabel="Unable to get"
+                      players={null}
+                      unavailable
+                      unavailableReason="Unable to get live Jump Academy status (no public live API)."
+                      colSpan={6}
                     />
                   )}
                 </Fragment>
@@ -258,9 +235,9 @@ export function AcademyPanel() {
           </tbody>
         </table>
       </div>
-      {snapshot?.note && (
+      {seed?.notes && (
         <p className="muted" style={{ fontSize: "0.82rem", marginTop: "0.75rem" }}>
-          {snapshot.note}
+          {seed.notes}
         </p>
       )}
     </div>
