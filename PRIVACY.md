@@ -29,7 +29,9 @@ When you use Maps, Servers, profile lookup, or related features, **your browser*
 | **Google Fonts / cdnjs** | Font and CodeMirror asset requests | UI fonts & CFG editor |
 | **tf2huds CDN** | Image URLs for HUD previews | Tools → HUDs |
 | **Fancy BCheck** (`bjorn-martinsson.github.io`) | Height shard downloads (`*.bin.gz`) when you search a floor height in Tools → Bounce | Full LIS bounce DB |
-| **Steam client** | Local `steam://` connect URLs when you click Join | Join Tempus servers |
+| **Steam client** | Local `steam://` connect URLs when you click Join | Join Tempus / Academy servers |
+
+Jump Academy and Tempus **roster** details on Servers are **not** queried from your browser. A scheduled GitHub Action runs Steam **A2S_INFO** + **A2S_PLAYER** (same protocol as the in-game server browser) and publishes `public/data/jump-academy.json` and `public/data/tempus-a2s.json`. Tempus live map/player counts still come from the Tempus API; A2S adds expandable player names and password flags.
 
 Jump HUB does not set its own analytics cookies. Embedded YouTube and other third-party sites may set their own cookies or use similar tech under **their** policies.
 

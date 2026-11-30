@@ -30,7 +30,8 @@ GitHub Actions → Pages (`.github/workflows/deploy-pages.yml`). Source must be 
 
 - Tempus API for catalog, servers, ranks, recommend
 - Optional Plaza relay (`relay/`) for tags — may be blocked by NoScript unless `confusion-quartz.workers.dev` is allowed
-- Static JSON under `public/data/` for Academy / Jump Fortress listings
+- Jump Academy / Tempus rosters: hourly Steam **A2S_INFO** + **A2S_PLAYER** snapshots (`public/data/jump-academy.json`, `public/data/tempus-a2s.json` via `.github/workflows/refresh-jump-data.yml`) — expand a server row for player names
+- Jump Fortress: static curated events in `public/data/jumpfortress-events.json`
 
 ## Affiliation
 

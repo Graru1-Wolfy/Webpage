@@ -92,7 +92,10 @@ export async function resolveAndSetPlayer(raw: string) {
     const data = (await searchPlayersAndMaps(parsed.value)) as {
       players?: Array<{ id?: number; name?: string }>;
     };
-    const hit = data.players?.[0];
+    const players = data.players || [];
+    const q = parsed.value.toLowerCase();
+    const exact = players.find((p) => (p.name || "").toLowerCase() === q);
+    const hit = exact || players[0];
     id = hit?.id ?? null;
   }
   if (!id) throw new Error("Player not found");

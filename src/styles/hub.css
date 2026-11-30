@@ -405,6 +405,55 @@ a.seg-btn {
   font-family: var(--font-subtitle);
 }
 
+.server-row {
+  cursor: pointer;
+}
+
+.server-row td:first-child {
+  user-select: none;
+}
+
+.server-caret {
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.4rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+  vertical-align: middle;
+}
+
+.server-row.is-expanded .server-caret {
+  transform: rotate(45deg);
+}
+
+.server-row.is-expanded td {
+  background: color-mix(in srgb, var(--accent-soft, rgba(120, 160, 200, 0.12)) 70%, transparent);
+}
+
+.server-expand-row td {
+  padding: 0 !important;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.server-expand-panel {
+  padding: 0.75rem 0.9rem 0.9rem 1.6rem;
+}
+
+.expand-map-name {
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+
+.expand-players-table {
+  max-width: 520px;
+}
+
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
