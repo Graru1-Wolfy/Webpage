@@ -808,90 +808,105 @@ export function MapsGallery() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageItems]);
 
-  // Lazy-fetch Plaza group cutoff times for finished maps on both classes (prefer current page).
+  // Lazy-fetch Plaza group cutoffs for visible finishes; pump until the page is covered.
   useEffect(() => {
     if (recordsState !== "ready" || !records?.length) return;
-    const preferred = new Set(pageItems.map((m) => m.name));
-    type Cut = { id: number; rank: number; key: string; gain: number; preferred: boolean; cls: JumpClass };
-    const byClass: Record<JumpClass, Cut[]> = { soldier: [], demoman: [] };
-    const seen: Record<string, true> = Object.create(null);
+    const recordRows = records;
+    let cancelled = false;
+    type Cut = { id: number; rank: number; key: string; gain: number; cls: JumpClass };
+    const PAGE_BATCH = 10;
+    const mirror: Record<string, number | false> = { ...groupTimeCache };
+    const ownedFlights: string[] = [];
 
-    for (const row of records) {
-      if (!row || (row.type && row.type !== "map")) continue;
-      if (row.class !== "soldier" && row.class !== "demoman") continue;
-      const cls = recordClass(row);
-      const step = nextGroupStep(row.placement ?? null);
-      const info = plazaByName[row.map];
-      if (!step || typeof row.duration !== "number") continue;
-      const rank = cutoffRank(info, cls, step.group);
-      if (!info || typeof info.id !== "number" || rank == null) continue;
-      const key = `${cls}:${info.id}:${rank}`;
-      if (seen[key] || key in groupTimeCache || groupTimeFlight.current[key]) continue;
-      seen[key] = true;
-      const gain = groupPointGain(row);
-      byClass[cls].push({
-        id: info.id,
-        rank,
-        key,
-        gain: gain ? gain.gain : 0,
-        preferred: preferred.has(row.map),
-        cls,
-      });
+    function collectCuts(): Cut[] {
+      const preferred = new Set(pageItems.map((m) => m.name));
+      const out: Cut[] = [];
+      const seen: Record<string, true> = Object.create(null);
+      for (const row of recordRows) {
+        if (!row || (row.type && row.type !== "map")) continue;
+        if (row.class !== "soldier" && row.class !== "demoman") continue;
+        if (!preferred.has(row.map)) continue;
+        const cls = recordClass(row);
+        const step = nextGroupStep(row.placement ?? null);
+        const info = plazaByName[row.map];
+        if (!step || typeof row.duration !== "number") continue;
+        const rank = cutoffRank(info, cls, step.group);
+        if (!info || typeof info.id !== "number" || rank == null) continue;
+        const key = `${cls}:${info.id}:${rank}`;
+        if (seen[key] || key in mirror || groupTimeFlight.current[key]) continue;
+        seen[key] = true;
+        const gain = groupPointGain(row);
+        out.push({ id: info.id, rank, key, gain: gain ? gain.gain : 0, cls });
+      }
+      out.sort((a, b) => b.gain - a.gain);
+      return out;
     }
 
-    let cancelled = false;
-    const run = (cls: JumpClass) => {
-      const cuts = byClass[cls]
-        .sort((a, b) => {
-          if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
-          return b.gain - a.gain;
-        })
-        .slice(0, 40);
-      if (!cuts.length) return;
-      for (const cut of cuts) groupTimeFlight.current[cut.key] = true;
-      fetchRelayGroupTimes(
-        cls,
-        cuts.map((c) => ({ id: c.id, rank: c.rank })),
-      )
-        .then((times) => {
-          if (cancelled) return;
-          setGroupTimeCache((prev) => {
-            const next = { ...prev };
-            const found: Record<string, true> = Object.create(null);
-            for (const row of times) {
-              const key = `${cls}:${row.id}:${row.rank}`;
-              next[key] = row.duration;
-              found[key] = true;
-            }
-            for (const cut of cuts) {
-              delete groupTimeFlight.current[cut.key];
-              if (!found[cut.key] && !(cut.key in next)) next[cut.key] = false;
-            }
-            return next;
-          });
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGroupTimeCache((prev) => {
-            const next = { ...prev };
-            for (const cut of cuts) {
-              delete groupTimeFlight.current[cut.key];
-              if (!(cut.key in next)) next[cut.key] = false;
-            }
-            return next;
-          });
-        });
-    };
+    function clearOwnedFlights() {
+      for (const key of ownedFlights) delete groupTimeFlight.current[key];
+      ownedFlights.length = 0;
+    }
 
-    run("soldier");
-    run("demoman");
+    async function fetchBatch(cuts: Cut[]) {
+      const byClass: Record<JumpClass, Cut[]> = { soldier: [], demoman: [] };
+      for (const cut of cuts) {
+        byClass[cut.cls].push(cut);
+        groupTimeFlight.current[cut.key] = true;
+        ownedFlights.push(cut.key);
+      }
+      try {
+        const results = await Promise.all(
+          (["soldier", "demoman"] as const).map(async (cls) => {
+            const list = byClass[cls];
+            if (!list.length) return [] as { id: number; rank: number; duration: number }[];
+            return fetchRelayGroupTimes(
+              cls,
+              list.map((c) => ({ id: c.id, rank: c.rank })),
+            );
+          }),
+        );
+        const found: Record<string, true> = Object.create(null);
+        for (let i = 0; i < results.length; i++) {
+          const cls = i === 0 ? "soldier" : "demoman";
+          for (const row of results[i]) {
+            const key = `${cls}:${row.id}:${row.rank}`;
+            mirror[key] = row.duration;
+            found[key] = true;
+          }
+        }
+        for (const cut of cuts) {
+          if (!found[cut.key] && !(cut.key in mirror)) mirror[cut.key] = false;
+        }
+        clearOwnedFlights();
+        if (!cancelled) setGroupTimeCache({ ...mirror });
+      } catch {
+        clearOwnedFlights();
+        if (cancelled) return;
+        for (const cut of cuts) {
+          if (!(cut.key in mirror)) mirror[cut.key] = false;
+        }
+        setGroupTimeCache({ ...mirror });
+      }
+    }
 
+    async function pump() {
+      while (!cancelled) {
+        const pending = collectCuts().slice(0, PAGE_BATCH);
+        if (!pending.length) break;
+        await fetchBatch(pending);
+        if (cancelled) break;
+        await new Promise((r) => window.setTimeout(r, 30));
+      }
+    }
+
+    void pump();
     return () => {
       cancelled = true;
+      clearOwnedFlights();
     };
-    // Re-run when cache fills so later page finishes keep loading in batches of 40.
+    // Pump chains batches itself; restart only when the visible page / finishes change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageItems, records, recordsState, plazaByName, finishesByMap, groupTimeCache]);
+  }, [pageItems, records, recordsState, plazaByName, finishesByMap]);
 
   function clearFilters() {
     setQuery("");

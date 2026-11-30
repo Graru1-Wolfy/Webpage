@@ -135,8 +135,8 @@ export async function fetchRelayGroupTimes(
   if ((jumpClass !== "soldier" && jumpClass !== "demoman") || !cuts.length) return [];
   const data = await postRelay<{ times?: GroupTimeRow[] }>(
     "/group-times",
-    { class: jumpClass, cuts: cuts.slice(0, 40) },
-    20000,
+    { class: jumpClass, cuts: cuts.slice(0, 12) },
+    45000,
   );
   return Array.isArray(data.times) ? data.times : [];
 }
