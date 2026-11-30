@@ -11,7 +11,7 @@ import {
   fetchRelayPlayerRecords,
   type RelayMap,
 } from "../../lib/plazaRelay";
-import { ALL_PLAZA_TAGS, plazaMapUrl, resolveMapBackground } from "../../lib/plazaMaps";
+import { ALL_PLAZA_TAGS, resolveMapBackground } from "../../lib/plazaMaps";
 import { loadStoredId, resolveAndSetPlayer } from "../../lib/profileStore";
 import { titleFromRank } from "../../lib/rankTitles";
 import {
@@ -34,12 +34,21 @@ import {
   usualGroup,
 } from "../../lib/recommendLogic";
 import { MapTagFilterModal } from "./MapTagFilterModal";
+import { MapDetailModal } from "./MapDetailModal";
+import { DEMOMAN_ICON, SOLDIER_ICON, intendedFromPlaza } from "./classIcons";
+
+type MapTag = { name: string; color?: string; class?: string };
 
 type MapRow = CatalogMap & {
   id?: number | null;
   authors?: string;
-  tags: string[];
-  completions?: number;
+  tags: MapTag[];
+  intendedClass?: number | null;
+  solCompletions?: number | null;
+  demCompletions?: number | null;
+  courses?: number | null;
+  bonuses?: number | null;
+  dateAdded?: number | null;
 };
 
 type PlayerHit = { id: number; name: string };
@@ -100,6 +109,42 @@ function relayMapToPlaza(m: RelayMap): PlazaMapInfo {
   };
 }
 
+function formatDateAdded(unix: number | null | undefined) {
+  if (typeof unix !== "number" || !Number.isFinite(unix) || unix <= 0) return null;
+  const date = new Date(unix * 1000);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function fmtCount(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return value.toLocaleString();
+}
+
+function applyPlazaFields(row: MapRow, m: RelayMap) {
+  const tags: MapTag[] = (m.tags || [])
+    .filter((t) => t && typeof t.name === "string")
+    .map((t) => ({ name: t.name, color: t.color, class: t.class }));
+  row.tags = tags;
+  if (m.id != null) row.id = m.id;
+  if (m.soldier_tier != null) row.solTier = m.soldier_tier;
+  if (m.demoman_tier != null) row.demTier = m.demoman_tier;
+  if (m.soldier_rating != null) row.solRating = m.soldier_rating;
+  if (m.demoman_rating != null) row.demRating = m.demoman_rating;
+  if (m.intended_class != null) row.intendedClass = m.intended_class;
+  if (m.soldier_completions != null) row.solCompletions = m.soldier_completions;
+  if (m.demoman_completions != null) row.demCompletions = m.demoman_completions;
+  if (m.course_count != null) row.courses = m.course_count;
+  if (m.bonus_count != null) row.bonuses = m.bonus_count;
+  if (m.date_added != null) row.dateAdded = m.date_added;
+  if (Array.isArray(m.authors) && m.authors.length) row.authors = m.authors.join(", ");
+}
+
 async function loadMapsCatalog(): Promise<{
   maps: MapRow[];
   plazaMaps: PlazaMapInfo[];
@@ -111,6 +156,7 @@ async function loadMapsCatalog(): Promise<{
     authors?: Array<{ name?: string }> | string;
     tier_info?: Record<string, unknown>;
     rating_info?: Record<string, unknown>;
+    zone_counts?: { course?: number; bonus?: number };
   }>;
 
   const byName = new Map<string, MapRow>();
@@ -123,6 +169,7 @@ async function loadMapsCatalog(): Promise<{
       : typeof m.authors === "string"
         ? m.authors
         : "Unknown";
+    const zones = m.zone_counts || {};
     byName.set(m.name, {
       name: m.name,
       id: m.id ?? null,
@@ -132,7 +179,12 @@ async function loadMapsCatalog(): Promise<{
       demRating: dem.rating,
       authors: authors || "Unknown",
       tags: [],
-      completions: 0,
+      courses: typeof zones.course === "number" ? zones.course : null,
+      bonuses: typeof zones.bonus === "number" ? zones.bonus : null,
+      solCompletions: null,
+      demCompletions: null,
+      dateAdded: null,
+      intendedClass: null,
     });
   }
 
@@ -143,16 +195,10 @@ async function loadMapsCatalog(): Promise<{
     plazaMaps = plaza.map(relayMapToPlaza);
     for (const m of plaza) {
       const row = byName.get(m.name);
-      const tags = (m.tags || []).map((t) => t.name).filter(Boolean);
       if (row) {
-        row.tags = tags;
-        if (m.id != null) row.id = m.id;
-        if (m.soldier_tier != null) row.solTier = m.soldier_tier;
-        if (m.demoman_tier != null) row.demTier = m.demoman_tier;
-        if (m.soldier_rating != null) row.solRating = m.soldier_rating;
-        if (m.demoman_rating != null) row.demRating = m.demoman_rating;
+        applyPlazaFields(row, m);
       } else {
-        byName.set(m.name, {
+        const created: MapRow = {
           name: m.name,
           id: m.id ?? null,
           solTier: m.soldier_tier ?? null,
@@ -160,9 +206,16 @@ async function loadMapsCatalog(): Promise<{
           solRating: m.soldier_rating ?? null,
           demRating: m.demoman_rating ?? null,
           authors: "Unknown",
-          tags,
-          completions: 0,
-        });
+          tags: [],
+          courses: null,
+          bonuses: null,
+          solCompletions: null,
+          demCompletions: null,
+          dateAdded: null,
+          intendedClass: null,
+        };
+        applyPlazaFields(created, m);
+        byName.set(m.name, created);
       }
     }
   } catch {
@@ -280,7 +333,18 @@ export function MapsGallery() {
       ]);
       if (plaza) {
         setRecords((plaza.records || []) as PlazaRecord[]);
-        if (plaza.maps?.length) setPlazaMaps(plaza.maps.map(relayMapToPlaza));
+        if (plaza.maps?.length) {
+          setPlazaMaps(plaza.maps.map(relayMapToPlaza));
+          setMaps((prev) => {
+            const next = prev.map((row) => ({ ...row, tags: [...row.tags] }));
+            const byName = new Map(next.map((row) => [row.name, row]));
+            for (const m of plaza.maps || []) {
+              const row = byName.get(m.name);
+              if (row) applyPlazaFields(row, m);
+            }
+            return next;
+          });
+        }
         setPlazaRanks(plaza.ranks || null);
         setRecordsState("ready");
       } else {
@@ -594,7 +658,7 @@ export function MapsGallery() {
     if (wantDemo && !(m.demTier != null && m.demTier > 0)) return false;
     if (recommendNames && !recommendNames[m.name]) return false;
     if (includeTags && plazaTags.length) {
-      const have = new Set(m.tags.map((t) => t.toLowerCase()));
+      const have = new Set(m.tags.map((t) => t.name.toLowerCase()));
       if (!plazaTags.every((t) => have.has(t.toLowerCase()))) return false;
     }
     return true;
@@ -623,9 +687,10 @@ export function MapsGallery() {
     for (const m of base) {
       const seen: Record<string, true> = Object.create(null);
       for (const tag of m.tags) {
-        if (seen[tag]) continue;
-        seen[tag] = true;
-        if (tag in counts) counts[tag] += 1;
+        const name = tag.name;
+        if (seen[name]) continue;
+        seen[name] = true;
+        if (name in counts) counts[name] += 1;
       }
     }
     return counts;
@@ -1059,22 +1124,85 @@ export function MapsGallery() {
             ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
             : undefined;
           const note = cardNote(m);
+          const intended = intendedFromPlaza(m.intendedClass);
+          const dateLabel = formatDateAdded(m.dateAdded);
           return (
             <button
               key={m.name}
               type="button"
-              className={`plaza-map-card${url ? " has-map-bg" : ""}${selected === m.name ? " selected" : ""}`}
+              className={`plaza-map-card rich${url ? " has-map-bg" : ""}${selected === m.name ? " selected" : ""}`}
               style={style}
               onClick={() => setSelected(m.name)}
             >
-              <span className="plaza-map-overlay">
-                <span className="plaza-map-name">{m.name}</span>
-                <span className="plaza-map-author">{m.authors}</span>
-                <span className="plaza-map-meta">
-                  <span className="text-sol">S T{m.solTier ?? "—"} R{m.solRating ?? "—"}</span>
-                  <span className="text-demo">D T{m.demTier ?? "—"} R{m.demRating ?? "—"}</span>
+              <span className="plaza-map-overlay rich">
+                <span className="map-card-top">
+                  <span className="plaza-map-name">{m.name}</span>
+                  {intended === "soldier" && (
+                    <img src={SOLDIER_ICON} alt="Soldier" className="class-icon-badge" width={32} height={32} />
+                  )}
+                  {intended === "demoman" && (
+                    <img src={DEMOMAN_ICON} alt="Demoman" className="class-icon-badge" width={32} height={32} />
+                  )}
+                  {!intended && (
+                    <span className="map-card-intended-both" aria-hidden>
+                      <img src={SOLDIER_ICON} alt="" width={22} height={22} />
+                      <img src={DEMOMAN_ICON} alt="" width={22} height={22} />
+                    </span>
+                  )}
                 </span>
-                {note && <span className="plaza-map-note muted">{note}</span>}
+
+                <span className="map-card-classes">
+                  <span className="map-card-class sol">
+                    <span className="map-card-class-head">
+                      <img src={SOLDIER_ICON} alt="" width={18} height={18} />
+                      <span>Soldier</span>
+                    </span>
+                    <span className="map-card-pills">
+                      <span className={`tier-badge tier-${m.solTier ?? 0}`}>T{m.solTier ?? "—"}</span>
+                      <span className={`rating-badge rating-${m.solRating ?? 0}`}>R{m.solRating ?? "—"}</span>
+                    </span>
+                    <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
+                  </span>
+                  <span className="map-card-class demo">
+                    <span className="map-card-class-head">
+                      <img src={DEMOMAN_ICON} alt="" width={18} height={18} />
+                      <span>Demoman</span>
+                    </span>
+                    <span className="map-card-pills">
+                      <span className={`tier-badge tier-${m.demTier ?? 0}`}>T{m.demTier ?? "—"}</span>
+                      <span className={`rating-badge rating-${m.demRating ?? 0}`}>R{m.demRating ?? "—"}</span>
+                    </span>
+                    <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
+                  </span>
+                </span>
+
+                <span className="map-card-zones">
+                  <span>
+                    <span className="map-card-zone-label">Courses</span>
+                    <strong>{fmtCount(m.courses)}</strong>
+                  </span>
+                  <span>
+                    <span className="map-card-zone-label">Bonuses</span>
+                    <strong>{fmtCount(m.bonuses)}</strong>
+                  </span>
+                </span>
+
+                {m.tags.length > 0 && (
+                  <span className="map-card-tags">
+                    {m.tags.slice(0, 4).map((tag) => (
+                      <span
+                        key={tag.name}
+                        className="map-tag-pill"
+                        style={tag.color ? { borderColor: tag.color, color: "#fff" } : undefined}
+                      >
+                        {tag.name}
+                      </span>
+                    ))}
+                  </span>
+                )}
+
+                {note && <span className="map-card-finish">{note}</span>}
+                {dateLabel && <span className="map-card-date">Date Added: {dateLabel}</span>}
               </span>
             </button>
           );
@@ -1110,34 +1238,12 @@ export function MapsGallery() {
       )}
 
       {selectedRow && (
-        <div className="panel" style={{ marginTop: "1rem" }}>
-          <h3 style={{ marginTop: 0 }}>{selectedRow.name}</h3>
-          <p className="muted" style={{ marginTop: 0 }}>
-            {selectedRow.authors}
-            {selectedRow.tags.length ? ` · ${selectedRow.tags.join(", ")}` : ""}
-          </p>
-          {cardNote(selectedRow) && (
-            <p style={{ marginTop: 0, fontSize: "0.9rem" }}>{cardNote(selectedRow)}</p>
-          )}
-          <div className="toolbar">
-            <a
-              className="btn btn-cta"
-              href={`https://tempus2.xyz/maps/${encodeURIComponent(selectedRow.name)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Tempus
-            </a>
-            <a
-              className="btn"
-              href={plazaMapUrl(selectedRow.name, selectedRow.id)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Plaza
-            </a>
-          </div>
-        </div>
+        <MapDetailModal
+          map={selectedRow}
+          backgroundUrl={bg[selectedRow.name]}
+          finishNote={cardNote(selectedRow) || undefined}
+          onClose={() => setSelected(null)}
+        />
       )}
 
       <MapTagFilterModal

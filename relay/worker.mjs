@@ -107,7 +107,11 @@ function publicMaps(rows) {
       var name = tag && typeof tag.name === "string" ? tag.name.trim() : "";
       if (!name || name.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 .'+_-]*$/.test(name)) continue;
       var tagClass = tag.class === "soldier" || tag.class === "demoman" || tag.class === "both" || tag.class === "extra" ? tag.class : "";
-      tags.push(tagClass ? { name: name, class: tagClass } : { name: name });
+      var color = tag && typeof tag.color === "string" && /^#[0-9A-Fa-f]{6}$/.test(tag.color) ? tag.color : "";
+      var tagEntry = { name: name };
+      if (tagClass) tagEntry.class = tagClass;
+      if (color) tagEntry.color = color;
+      tags.push(tagEntry);
     }
     var entry = {
       name: map.name,
@@ -119,6 +123,27 @@ function publicMaps(rows) {
     };
     var id = wholeNumber(map.id, 1, 10000000);
     if (id) entry.id = id;
+    var intended = wholeNumber(map.intended_class, 1, 9);
+    if (intended) entry.intended_class = intended;
+    var courses = wholeNumber(map.course_count, 0, 100000);
+    var bonuses = wholeNumber(map.bonus_count, 0, 100000);
+    if (courses != null) entry.course_count = courses;
+    if (bonuses != null) entry.bonus_count = bonuses;
+    var solCompletions = wholeNumber(map.soldier_completion_count, 0, 10000000);
+    var demCompletions = wholeNumber(map.demoman_completion_count, 0, 10000000);
+    if (solCompletions != null) entry.soldier_completions = solCompletions;
+    if (demCompletions != null) entry.demoman_completions = demCompletions;
+    if (typeof map.date_added === "number" && isFinite(map.date_added) && map.date_added > 0) {
+      entry.date_added = Math.floor(map.date_added);
+    }
+    if (Array.isArray(map.authors)) {
+      var authors = [];
+      for (var a = 0; a < map.authors.length; a++) {
+        var author = map.authors[a];
+        if (author && typeof author.name === "string" && author.name.trim()) authors.push(author.name.trim());
+      }
+      if (authors.length) entry.authors = authors;
+    }
     var groups = ["1", "2", "3", "4"];
     for (var g = 0; g < groups.length; g++) {
       var soldierCut = wholeNumber(map["soldier_group_" + groups[g] + "_cutoff"], 1, 10000000);

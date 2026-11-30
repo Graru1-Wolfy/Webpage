@@ -18,7 +18,7 @@ export type PlazaMapInfo = {
   demoman_tier?: number | null;
   soldier_rating?: number | null;
   demoman_rating?: number | null;
-  tags?: Array<{ name: string; class?: string }>;
+  tags?: Array<{ name: string; class?: string; color?: string }>;
   soldier_g1?: number | null;
   soldier_g2?: number | null;
   soldier_g3?: number | null;

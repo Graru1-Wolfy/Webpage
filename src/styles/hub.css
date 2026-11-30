@@ -652,6 +652,7 @@ a.seg-btn {
 .tier-10 { background: #5c1a1a; color: #fff; }
 .tier-0 { background: #1a1d24; color: #cbd5e1; border-color: var(--line); }
 
+.rating-0 { background: #1a1d24; color: #cbd5e1; border-color: var(--line); }
 .rating-1 { background: #3d6b4f; color: #fff; }
 .rating-2 { background: #5a6b5e; color: #fff; }
 .rating-3 { background: #3a3f48; color: #fff; }
@@ -772,8 +773,8 @@ a.seg-btn {
 
 .maps-card-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0.95rem;
 }
 
 .plaza-map-card {
@@ -787,15 +788,21 @@ a.seg-btn {
   overflow: hidden;
   background: var(--bg-elev);
   cursor: pointer;
-  color: var(--text);
+  color: #fff;
   text-align: left;
   transition:
     border-color var(--dur-fast) var(--ease-out),
     transform var(--dur-fast) var(--ease-out);
 }
 
+.plaza-map-card.rich {
+  aspect-ratio: 3 / 4;
+  min-height: 360px;
+}
+
 .plaza-map-card.has-map-bg {
-  background-image: linear-gradient(to top, rgba(8, 10, 14, 0.92) 0%, rgba(8, 10, 14, 0.25) 55%, transparent 100%),
+  background-image:
+    linear-gradient(to top, rgba(6, 8, 12, 0.94) 0%, rgba(6, 8, 12, 0.72) 42%, rgba(6, 8, 12, 0.28) 70%, transparent 100%),
     var(--map-bg);
   background-size: cover;
   background-position: center;
@@ -816,30 +823,238 @@ a.seg-btn {
   padding: 0.75rem 0.85rem;
 }
 
+.plaza-map-overlay.rich {
+  inset: 0;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  padding: 0.85rem;
+  background: linear-gradient(to top, rgba(4, 6, 10, 0.88) 35%, rgba(4, 6, 10, 0.2) 100%);
+}
+
+.map-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .plaza-map-name {
   font-family: var(--font-title);
   font-weight: 700;
-  font-size: 0.98rem;
+  font-size: 1.05rem;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
 }
 
-.plaza-map-author {
-  color: var(--muted);
-  font-size: 0.8rem;
+.class-icon-badge {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  image-rendering: pixelated;
+  padding: 3px;
+  object-fit: contain;
 }
 
-.plaza-map-meta {
+.map-card-intended-both {
+  display: inline-flex;
+  gap: 0.2rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.map-card-intended-both img {
+  image-rendering: pixelated;
+}
+
+.map-card-classes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.map-card-class {
   display: flex;
-  gap: 0.75rem;
-  margin-top: 0.25rem;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.map-card-class-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.map-card-class-head img {
+  image-rendering: pixelated;
+}
+
+.map-card-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.map-card-pills .tier-badge,
+.map-card-pills .rating-badge {
+  font-size: 0.72rem;
+  padding: 0.12rem 0.4rem;
+}
+
+.map-card-completions {
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: rgba(180, 210, 255, 0.95);
+}
+
+.map-card-zones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  padding: 0.5rem 0.55rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.map-card-zones > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.map-card-zone-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.map-card-zones strong {
+  font-size: 1.15rem;
   font-variant-numeric: tabular-nums;
 }
 
-.plaza-map-note {
+.map-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.map-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.map-card-finish {
   display: block;
-  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: rgba(255, 220, 150, 0.95);
+}
+
+.map-card-date {
+  display: block;
   font-size: 0.75rem;
-  line-height: 1.3;
+  font-style: italic;
+  color: rgba(210, 215, 225, 0.75);
+}
+
+.map-detail-modal {
+  width: min(560px, 100%);
+  max-height: min(90vh, 820px);
+  overflow: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.map-detail-hero {
+  min-height: 140px;
+  background: var(--bg-elev);
+  background-size: cover;
+  background-position: center;
+}
+
+.map-detail-hero.has-map-bg {
+  background-image:
+    linear-gradient(to top, rgba(8, 10, 14, 0.85), rgba(8, 10, 14, 0.25)),
+    var(--map-bg);
+}
+
+.map-detail-hero-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+
+.map-detail-hero-bar h2 {
+  margin: 0;
+  font-family: var(--font-title);
+  color: #fff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
+.map-detail-hero-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.map-detail-hero-icons .muted-icon {
+  opacity: 0.7;
+}
+
+.map-detail-body {
+  padding: 1rem;
+}
+
+.map-detail-authors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0 0 0.85rem;
+}
+
+.map-detail-body .map-card-classes,
+.map-detail-body .map-card-zones {
+  background: var(--bg-elev);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.map-detail-body .map-card-class-head,
+.map-detail-body .map-card-zone-label,
+.map-detail-body .map-card-completions,
+.map-detail-body .map-card-date {
+  color: var(--muted);
+}
+
+.map-detail-body .map-card-finish {
+  color: var(--text);
+  margin: 0.75rem 0 0;
 }
 
 .tag-pill:disabled {

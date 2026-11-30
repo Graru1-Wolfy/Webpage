@@ -49,6 +49,12 @@ export async function postRelay<T>(path: string, body?: unknown, timeoutMs = 450
   return (await res.json()) as T;
 }
 
+export type RelayTag = {
+  name: string;
+  class?: string;
+  color?: string;
+};
+
 export type RelayMap = {
   name: string;
   id?: number;
@@ -56,7 +62,14 @@ export type RelayMap = {
   demoman_tier?: number | null;
   soldier_rating?: number | null;
   demoman_rating?: number | null;
-  tags?: Array<{ name: string; class?: string }>;
+  tags?: RelayTag[];
+  intended_class?: number | null;
+  course_count?: number | null;
+  bonus_count?: number | null;
+  soldier_completions?: number | null;
+  demoman_completions?: number | null;
+  date_added?: number | null;
+  authors?: string[];
   soldier_g1?: number | null;
   soldier_g2?: number | null;
   soldier_g3?: number | null;
