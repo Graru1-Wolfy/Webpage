@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import {
+  connectHost,
   getRanks,
   getServers,
   livePlayerCount,
@@ -8,7 +9,9 @@ import {
   steamConnect,
   type TempusServer,
 } from "../../lib/tempusClient";
+import { a2sByAddress, loadA2sSnapshot, type A2sSnapshot } from "../../lib/a2sSnapshot";
 import { MapsGallery } from "./MapsGallery";
+import { ServerRosterExpand } from "./ServerRosterExpand";
 import { titleFromRank } from "../../lib/rankTitles";
 
 type Tab = "servers" | "maps" | "ranks";
@@ -47,6 +50,8 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
     setParams(nextParams, { replace: true });
   };
   const [servers, setServers] = useState<TempusServer[]>([]);
+  const [a2sSnap, setA2sSnap] = useState<A2sSnapshot | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [ranks, setRanks] = useState<Array<{ rank?: number; name?: string; points?: number; id?: number }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,11 +60,15 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
   const [populatedOnly, setPopulatedOnly] = useState(false);
   const [rankBoard, setRankBoard] = useState<3 | 4 | "overall">(3);
 
+  const a2sMap = useMemo(() => a2sByAddress(a2sSnap), [a2sSnap]);
+
   async function loadServers() {
     setBusy(true);
     setError(null);
     try {
-      setServers(await getServers());
+      const [list, snap] = await Promise.all([getServers(), loadA2sSnapshot("data/tempus-a2s.json")]);
+      setServers(list);
+      setA2sSnap(snap);
     } catch {
       setError("Could not reach Tempus servers API. Try again or open tempus2.xyz.");
     } finally {
@@ -97,7 +106,12 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
       .filter((s) => {
         const name = serverName(s).toLowerCase();
         const map = serverMap(s).toLowerCase();
-        if (q && !name.includes(q) && !map.includes(q)) return false;
+        const addr = connectHost(s) || "";
+        const roster = a2sMap.get(addr);
+        const rosterHit =
+          q &&
+          roster?.playerList?.some((p) => p.name.toLowerCase().includes(q));
+        if (q && !name.includes(q) && !map.includes(q) && !rosterHit) return false;
         const k = parseServerKind(serverName(s));
         if (kind !== "all" && k !== kind) return false;
         if (populatedOnly) {
@@ -110,7 +124,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
         (a, b) =>
           Number(b.game_info?.playerCount ?? 0) - Number(a.game_info?.playerCount ?? 0),
       );
-  }, [servers, query, kind, populatedOnly]);
+  }, [servers, query, kind, populatedOnly, a2sMap]);
 
   if (hideMapsTab && tab === "maps") {
     return <Navigate to="/maps" replace />;
@@ -142,7 +156,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter servers / maps"
+              placeholder="Filter servers / maps / players"
               aria-label="Filter servers"
             />
             <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Server kind">
@@ -164,6 +178,7 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
             </button>
             <span className="muted">
               {filteredServers.length} servers · {livePlayerCount(filteredServers)} players
+              {a2sSnap?.retrieved ? ` · A2S ${a2sSnap.retrieved}` : ""}
             </span>
           </div>
           <div className="panel" style={{ overflowX: "auto" }}>
@@ -181,20 +196,54 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
                 {filteredServers.map((s, i) => {
                   const k = parseServerKind(serverName(s));
                   const connect = steamConnect(s);
+                  const addr = connectHost(s);
+                  const rowKey = addr || String(s.id ?? i);
+                  const a2s = addr ? a2sMap.get(addr) : undefined;
+                  const open = expanded === rowKey;
+                  const mapLabel = serverMap(s) !== "—" ? serverMap(s) : a2s?.map || "—";
                   return (
-                    <tr key={String(s.id ?? i)}>
-                      <td>{serverName(s)}</td>
-                      <td className={`kind-${k}`}>{k}</td>
-                      <td>{serverMap(s)}</td>
-                      <td>{players(s)}</td>
-                      <td>
-                        {connect && (
-                          <a className="btn btn-cta" href={connect}>
-                            Join
-                          </a>
-                        )}
-                      </td>
-                    </tr>
+                    <Fragment key={rowKey}>
+                      <tr
+                        className={`server-row${open ? " is-expanded" : ""}`}
+                        onClick={() => setExpanded(open ? null : rowKey)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setExpanded(open ? null : rowKey);
+                          }
+                        }}
+                        tabIndex={0}
+                        aria-expanded={open}
+                      >
+                        <td>
+                          <span className="server-caret" aria-hidden />
+                          {serverName(s)}
+                          {a2s?.password ? (
+                            <span className="badge" style={{ marginLeft: "0.4rem" }}>
+                              pw
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className={`kind-${k}`}>{k}</td>
+                        <td>{mapLabel}</td>
+                        <td>{players(s)}</td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          {connect && (
+                            <a className="btn btn-cta" href={connect}>
+                              Join
+                            </a>
+                          )}
+                        </td>
+                      </tr>
+                      {open && (
+                        <ServerRosterExpand
+                          mapLabel={mapLabel}
+                          a2s={a2s}
+                          retrieved={a2sSnap?.retrieved}
+                          colSpan={5}
+                        />
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>

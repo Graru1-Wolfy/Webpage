@@ -201,8 +201,17 @@ export async function searchPlayersAndMaps(q: string) {
 
 export function parseServerKind(name: string): "beginner" | "rank" | "open" {
   const n = (name || "").toLowerCase();
-  if (n.includes("beginner") || n.includes("easy")) return "beginner";
-  if (n.includes("rank") || n.includes("advanced")) return "rank";
+  if (/\bbeginner\b/.test(n) || /\beasy\b/.test(n)) return "beginner";
+  // Explicit open before "rank" — avoids Frankfurt / "No Rank Limit" false positives.
+  if (
+    n.includes("all maps") ||
+    /\bno[\s-]?rank\b/.test(n) ||
+    /\bnorank\b/.test(n) ||
+    /\bopen\b/.test(n)
+  ) {
+    return "open";
+  }
+  if (/\brank\b/.test(n) || /\badvanced\b/.test(n)) return "rank";
   return "open";
 }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Refresh the Tempus fallback and the Jump Academy server snapshot.
+"""Refresh the Tempus fallback and Jump Academy / Tempus A2S snapshots.
 
-Tempus publishes a CORS-enabled API, so the page reads it directly and uses
-data/tempus-fallback.json only when that request fails. Jump Academy addresses
-are parsed from the public servers page. Name, map, and player counts for
-those addresses come from a Steam server query (A2S_INFO), the same query the
-in-game server browser uses. The browser cannot send that UDP query itself.
+Tempus publishes a CORS-enabled API, so the page reads statusList live and uses
+data/tempus-fallback.json when that request fails. Steam A2S_INFO + A2S_PLAYER
+snapshots (same queries as the in-game server browser) enrich Academy and Tempus
+with map, counts, password, and player names for expandable server rows.
+The browser cannot send those UDP queries itself.
 """
 
 import json
@@ -21,9 +21,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
+PUBLIC_DATA = ROOT / "public" / "data"
 TEMPUS = "https://tempus2.xyz/api/v0"
-ACADEMY = "https://jumpacademy.tf/servers"
+ACADEMY_SITE = "https://jumpacademy.tf/"
+SEED_PATH = PUBLIC_DATA / "academy-servers.json"
+PRIOR_PATHS = (DATA / "jump-academy.json", PUBLIC_DATA / "jump-academy.json")
 PAUSE_SECONDS = 1.1
+ADDRESS_RE = re.compile(r"^[A-Za-z0-9.-]+:\d{1,5}$")
 
 
 def fetch(url):
@@ -78,45 +82,85 @@ def require_servers(servers):
             raise RuntimeError("Tempus server list has an invalid record")
 
 
-def parse_academy_addresses(html):
-    """Read addresses and locations from the Jump Academy servers page.
+def read_json_file(path):
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
-    Player counts, maps, and hostnames are not taken from this page. Those
-    come from a Steam server query of the addresses.
-    """
-    rows = re.findall(r'<tr class="server-[^"]+">(.*?)</tr>', html, re.S)
-    servers = []
-    seen = set()
-    for row in rows:
-        connect = re.search(r"steam://connect/([0-9.]+):(\d+)", row)
-        if not connect:
+
+def normalize_address(value):
+    text = str(value or "").strip()
+    if not ADDRESS_RE.match(text):
+        return ""
+    host, port_text = text.rsplit(":", 1)
+    port = int(port_text)
+    if port < 1 or port > 65535:
+        return ""
+    return "%s:%s" % (host, port)
+
+
+def blank_a2s_row(address, name="", country="", location=""):
+    return {
+        "name": name or address,
+        "address": address,
+        "map": "",
+        "players": 0,
+        "maxPlayers": None,
+        "online": False,
+        "password": None,
+        "playerList": [],
+        "country": country or "",
+        "location": location or "",
+    }
+
+
+def load_academy_address_list():
+    """Union of prior A2S snapshot addresses and the static seed host:port list."""
+    by_address = {}
+
+    for path in PRIOR_PATHS:
+        data = read_json_file(path)
+        if not data or not isinstance(data.get("servers"), list):
             continue
-        address = "%s:%s" % (connect.group(1), connect.group(2))
-        if address in seen:
-            continue
-        seen.add(address)
-        location = ""
-        located = re.search(r'<img[^>]+title="([^"]+)"', row)
-        if located and not located.group(1).startswith("Connect to"):
-            location = located.group(1)
-        country = location.split(",")[-1].strip() if location else ""
-        name = ""
-        named = re.search(r"<img[^>]*>\s*(?:&nbsp;)?\s*([^<]+)", row)
-        if named:
-            name = re.sub(r"\s+", " ", named.group(1)).strip()
-        servers.append({
-            "name": name or address,
-            "address": address,
-            "map": "",
-            "players": 0,
-            "maxPlayers": None,
-            "online": False,
-            "password": None,
-            "country": country,
-            "location": location,
-        })
+        for item in data["servers"]:
+            if not isinstance(item, dict):
+                continue
+            address = normalize_address(item.get("address"))
+            if not address:
+                continue
+            row = blank_a2s_row(
+                address,
+                name=item.get("name") if isinstance(item.get("name"), str) else "",
+                country=item.get("country") if isinstance(item.get("country"), str) else "",
+                location=item.get("location") if isinstance(item.get("location"), str) else "",
+            )
+            by_address[address] = row
+
+    seed = read_json_file(SEED_PATH)
+    if seed and isinstance(seed.get("servers"), list):
+        for item in seed["servers"]:
+            if not isinstance(item, dict):
+                continue
+            host = item.get("host")
+            port = item.get("port")
+            if not isinstance(host, str) or not isinstance(port, int):
+                continue
+            address = normalize_address("%s:%s" % (host, port))
+            if not address:
+                continue
+            name = item.get("name") if isinstance(item.get("name"), str) else ""
+            region = item.get("region") if isinstance(item.get("region"), str) else ""
+            if address not in by_address:
+                by_address[address] = blank_a2s_row(address, name=name, location=region, country=region)
+            elif name and by_address[address]["name"] == address:
+                by_address[address]["name"] = name
+
+    servers = list(by_address.values())
     if len(servers) < 10:
-        raise RuntimeError("Jump Academy server page parsed too few addresses")
+        raise RuntimeError("Jump Academy address list is too short (%s)" % len(servers))
     return servers
 
 
@@ -125,18 +169,22 @@ def _cstring(data, index):
     return data[index:end].decode("utf-8", "replace"), end + 1
 
 
-def query_a2s(address, timeout=2.0):
+def _udp_exchange(sock, host, port, payload):
+    sock.sendto(payload, (host, port))
+    data, _ = sock.recvfrom(8192)
+    return data
+
+
+def query_a2s_info(address, timeout=2.0):
     host, port_text = address.rsplit(":", 1)
     port = int(port_text)
     request = b"\xFF\xFF\xFF\xFF\x54Source Engine Query\x00"
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.settimeout(timeout)
     try:
-        sock.sendto(request, (host, port))
-        data, _ = sock.recvfrom(8192)
+        data = _udp_exchange(sock, host, port, request)
         if len(data) >= 9 and data[4:5] == b"A":
-            sock.sendto(request + data[5:9], (host, port))
-            data, _ = sock.recvfrom(8192)
+            data = _udp_exchange(sock, host, port, request + data[5:9])
         if len(data) < 6 or data[4:5] != b"I":
             return None
         index = 6
@@ -168,13 +216,60 @@ def query_a2s(address, timeout=2.0):
         sock.close()
 
 
-def apply_a2s(servers):
+def query_a2s_players(address, timeout=2.0):
+    """A2S_PLAYER — roster names for expandable server rows."""
+    host, port_text = address.rsplit(":", 1)
+    port = int(port_text)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        request = b"\xFF\xFF\xFF\xFF\x55" + struct.pack("<i", -1)
+        data = _udp_exchange(sock, host, port, request)
+        if len(data) >= 9 and data[4:5] == b"A":
+            data = _udp_exchange(sock, host, port, b"\xFF\xFF\xFF\xFF\x55" + data[5:9])
+        if len(data) < 6 or data[4:5] != b"D":
+            return []
+        count = data[5]
+        index = 6
+        players = []
+        for _ in range(count):
+            if index >= len(data):
+                break
+            index += 1  # player index byte
+            name, index = _cstring(data, index)
+            if index + 8 > len(data):
+                break
+            score = struct.unpack_from("<i", data, index)[0]
+            index += 4
+            duration = struct.unpack_from("<f", data, index)[0]
+            index += 4
+            cleaned = re.sub(r"\s+", " ", name).strip()
+            if not cleaned:
+                continue
+            players.append({
+                "name": cleaned[:64],
+                "score": int(score),
+                "duration": float(duration) if duration == duration else 0.0,
+            })
+        return players
+    except (socket.timeout, OSError, ValueError, IndexError, UnicodeError, struct.error):
+        return []
+    finally:
+        sock.close()
+
+
+def apply_a2s(servers, require_min=5):
     def query_one(server):
-        return server["address"], query_a2s(server["address"])
+        address = server["address"]
+        info = query_a2s_info(address)
+        if not info:
+            return address, None, []
+        roster = query_a2s_players(address) if info.get("players", 0) > 0 else []
+        return address, info, roster
 
     answered = 0
     with ThreadPoolExecutor(max_workers=12) as pool:
-        for address, info in pool.map(query_one, servers):
+        for address, info, roster in pool.map(query_one, servers):
             if not info:
                 continue
             answered += 1
@@ -187,14 +282,15 @@ def apply_a2s(servers):
                 server["maxPlayers"] = info["maxPlayers"]
                 server["password"] = bool(info["password"])
                 server["online"] = True
+                server["playerList"] = roster
                 break
-    if answered < 5:
-        raise RuntimeError("Steam server query answered %s Jump Academy servers" % answered)
+    if answered < require_min:
+        raise RuntimeError("Steam server query answered %s servers (need %s)" % (answered, require_min))
     return answered
 
 
-def tempus_addresses(servers):
-    found = []
+def tempus_a2s_rows(servers):
+    rows = []
     seen = set()
     for item in servers:
         info = item.get("server_info") if isinstance(item, dict) else None
@@ -206,27 +302,13 @@ def tempus_addresses(servers):
             continue
         if not re.match(r"^[A-Za-z0-9.-]+$", host):
             continue
-        address = "%s:%s" % (host, port)
-        if address in seen:
+        address = normalize_address("%s:%s" % (host, port))
+        if not address or address in seen:
             continue
         seen.add(address)
-        found.append(address)
-    return found
-
-
-def query_password_flags(addresses):
-    def query_one(address):
-        info = query_a2s(address)
-        if not info:
-            return None
-        return {"address": address, "password": bool(info["password"])}
-
-    found = []
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        for item in pool.map(query_one, addresses):
-            if item:
-                found.append(item)
-    return found
+        name = info.get("name") if isinstance(info.get("name"), str) else address
+        rows.append(blank_a2s_row(address, name=name))
+    return rows
 
 
 def write_json(path, payload):
@@ -265,19 +347,35 @@ def main():
         "servers": servers,
     })
 
-    content_type, body = fetch(ACADEMY)
-    if "html" not in content_type:
-        raise RuntimeError("Jump Academy servers page returned %s" % (content_type or "no content type"))
-    academy = parse_academy_addresses(body.decode("utf-8", "replace"))
-    answered = apply_a2s(academy)
-    write_json(DATA / "jump-academy.json", {
-        "source": ACADEMY,
-        "query": "A2S_INFO",
+    academy = load_academy_address_list()
+    academy_answered = apply_a2s(academy, require_min=5)
+    academy_payload = {
+        "source": ACADEMY_SITE,
+        "query": "A2S_INFO+A2S_PLAYER",
         "retrieved": retrieved,
-        "note": "Addresses are parsed from the Jump Academy servers page. Name, map, player counts, and password come from a Steam server query of those addresses.",
+        "note": "Addresses come from the prior A2S snapshot plus public/data/academy-servers.json. Name, map, player counts, password, and playerList come from Steam A2S_INFO / A2S_PLAYER.",
         "servers": academy,
-    })
-    passwords = query_password_flags(tempus_addresses(servers))
+    }
+    write_json(DATA / "jump-academy.json", academy_payload)
+    write_json(PUBLIC_DATA / "jump-academy.json", academy_payload)
+
+    tempus_rows = tempus_a2s_rows(servers)
+    tempus_answered = apply_a2s(tempus_rows, require_min=5)
+    tempus_payload = {
+        "source": TEMPUS + "/servers/statusList",
+        "query": "A2S_INFO+A2S_PLAYER",
+        "retrieved": retrieved,
+        "note": "Addresses from Tempus statusList. Map, counts, password, and playerList from Steam A2S_INFO / A2S_PLAYER (same protocol as the in-game browser).",
+        "servers": tempus_rows,
+    }
+    write_json(DATA / "tempus-a2s.json", tempus_payload)
+    write_json(PUBLIC_DATA / "tempus-a2s.json", tempus_payload)
+
+    passwords = [
+        {"address": row["address"], "password": bool(row["password"])}
+        for row in tempus_rows
+        if row.get("online") and isinstance(row.get("password"), bool)
+    ]
     if len(passwords) >= 5:
         write_json(DATA / "server-passwords.json", {
             "source": "A2S_INFO",
@@ -287,10 +385,24 @@ def main():
         })
     else:
         print("Left server-passwords.json unchanged; %s Tempus servers answered." % len(passwords), file=sys.stderr)
+
     online = sum(1 for server in academy if server["online"])
     locked = sum(1 for server in academy if server.get("password") is True)
-    print("Wrote %s maps, %s Tempus servers, %s Jump Academy addresses (%s answered, %s online, %s password)" % (
-        len(maps), len(servers), len(academy), answered, online, locked))
+    rostered = sum(1 for server in tempus_rows if server.get("playerList"))
+    print(
+        "Wrote %s maps, %s Tempus API servers, Academy A2S %s/%s, Tempus A2S %s/%s (%s with rosters, %s academy online, %s password)"
+        % (
+            len(maps),
+            len(servers),
+            academy_answered,
+            len(academy),
+            tempus_answered,
+            len(tempus_rows),
+            rostered,
+            online,
+            locked,
+        )
+    )
 
 
 if __name__ == "__main__":

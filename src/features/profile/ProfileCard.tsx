@@ -120,7 +120,7 @@ export function ProfileCard() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tempus ID, Steam64, or name"
+            placeholder="Tempus ID, Steam64, or name (e.g. Mithreum -pp)"
             aria-label="Profile lookup"
             style={{ flex: 1, minWidth: 180 }}
           />
