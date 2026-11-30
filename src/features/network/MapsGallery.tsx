@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDetailedMaps, getPlayerStats } from "../../lib/tempusClient";
+import { getDetailedMaps, getPlayerStats, pickClassDifficulty } from "../../lib/tempusClient";
 import { fetchRelayMaps } from "../../lib/plazaRelay";
 import { plazaMapUrl, resolveMapBackground } from "../../lib/plazaMaps";
 import { MapTagFilterModal } from "./MapTagFilterModal";
@@ -20,13 +20,7 @@ type MapRow = {
 
 const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0] as const;
 const RATINGS = [1, 2, 3, 4] as const;
-
-function pickTier(tierInfo: Record<string, unknown> | undefined, classId: number) {
-  const info = (tierInfo?.[String(classId)] || tierInfo) as
-    | { tier?: number; rating?: number }
-    | undefined;
-  return { tier: info?.tier ?? null, rating: info?.rating ?? null };
-}
+const PAGE_SIZE = 24;
 
 function toggleNum(list: number[], value: number) {
   return list.includes(value) ? list.filter((n) => n !== value) : [...list, value];
@@ -54,13 +48,14 @@ async function loadMapsCatalog(): Promise<{ maps: MapRow[]; note: string | null 
     id?: number;
     authors?: Array<{ name?: string }> | string;
     tier_info?: Record<string, unknown>;
+    rating_info?: Record<string, unknown>;
   }>;
 
   const byName = new Map<string, MapRow>();
   for (const m of detailed) {
     if (!m?.name) continue;
-    const sol = pickTier(m.tier_info, 3);
-    const dem = pickTier(m.tier_info, 4);
+    const sol = pickClassDifficulty(m.tier_info, m.rating_info, 3);
+    const dem = pickClassDifficulty(m.tier_info, m.rating_info, 4);
     const authors = Array.isArray(m.authors)
       ? m.authors.map((a) => a.name).filter(Boolean).join(", ")
       : typeof m.authors === "string"
@@ -114,6 +109,26 @@ async function loadMapsCatalog(): Promise<{ maps: MapRow[]; note: string | null 
   return { maps: [...byName.values()], note };
 }
 
+async function resolveBackgroundsLimited(
+  names: string[],
+  concurrency: number,
+  onHit: (name: string, url: string) => void,
+  cancelled: () => boolean,
+) {
+  let index = 0;
+  async function worker() {
+    while (index < names.length) {
+      if (cancelled()) return;
+      const name = names[index++];
+      const url = await resolveMapBackground(name);
+      if (cancelled()) return;
+      if (url) onHit(name, url);
+    }
+  }
+  const n = Math.max(1, Math.min(concurrency, names.length));
+  await Promise.all(Array.from({ length: n }, () => worker()));
+}
+
 export function MapsGallery() {
   const [maps, setMaps] = useState<MapRow[]>([]);
   const [query, setQuery] = useState("");
@@ -125,6 +140,7 @@ export function MapsGallery() {
   const [tagModal, setTagModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
 
   const [solTiers, setSolTiers] = useState<number[]>([]);
   const [demTiers, setDemTiers] = useState<number[]>([]);
@@ -184,22 +200,35 @@ export function MapsGallery() {
     });
   }, [maps, query, solTiers, demTiers, solRatings, demRatings, wantSol, wantDemo, plazaTags]);
 
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageItems = useMemo(() => {
+    const start = safePage * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [query, solTiers, demTiers, solRatings, demRatings, wantSol, wantDemo, plazaTags]);
+
   useEffect(() => {
     let cancelled = false;
-    const slice = filtered.slice(0, 60);
-    (async () => {
-      for (const m of slice) {
-        if (cancelled || bg[m.name]) continue;
-        const url = await resolveMapBackground(m.name);
-        if (!cancelled && url) {
-          setBg((prev) => (prev[m.name] ? prev : { ...prev, [m.name]: url }));
-        }
-      }
-    })();
+    const missing = pageItems.map((m) => m.name).filter((name) => !bg[name]);
+    if (!missing.length) return;
+    resolveBackgroundsLimited(
+      missing,
+      6,
+      (name, url) => {
+        setBg((prev) => (prev[name] ? prev : { ...prev, [name]: url }));
+      },
+      () => cancelled,
+    );
     return () => {
       cancelled = true;
     };
-  }, [filtered, bg]);
+    // Intentionally only re-run when the visible page set changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageItems]);
 
   function clearFilters() {
     setQuery("");
@@ -215,6 +244,8 @@ export function MapsGallery() {
   function pickRandom() {
     if (!filtered.length) return;
     const pick = filtered[Math.floor(Math.random() * filtered.length)];
+    const idx = filtered.findIndex((m) => m.name === pick.name);
+    if (idx >= 0) setPage(Math.floor(idx / PAGE_SIZE));
     setSelected(pick.name);
   }
 
@@ -371,7 +402,7 @@ export function MapsGallery() {
       {busy && <p className="muted">Loading maps…</p>}
 
       <div className="maps-card-grid">
-        {filtered.slice(0, 90).map((m) => {
+        {pageItems.map((m) => {
           const url = bg[m.name];
           const style = url
             ? ({ ["--map-bg" as string]: `url("${url}")` } as React.CSSProperties)
@@ -396,6 +427,30 @@ export function MapsGallery() {
           );
         })}
       </div>
+
+      {filtered.length > 0 && (
+        <div className="maps-pager toolbar" style={{ marginTop: "1rem", justifyContent: "center" }}>
+          <button
+            type="button"
+            className="btn"
+            disabled={safePage <= 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+          >
+            Prev
+          </button>
+          <span className="muted">
+            Page {safePage + 1} / {pageCount}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={safePage >= pageCount - 1}
+            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+          >
+            Next
+          </button>
+        </div>
+      )}
 
       {selectedRow && (
         <div className="panel" style={{ marginTop: "1rem" }}>

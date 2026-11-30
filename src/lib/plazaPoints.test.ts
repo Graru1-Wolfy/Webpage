@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { scoreSetup, DEFAULT_PREFS } from "./bounceLogic";
-import { calculatePlazaPoints, mapCompletionPoints, planMapsForNextRank } from "./tempusClient";
+import {
+  calculatePlazaPoints,
+  mapCompletionPoints,
+  pickClassDifficulty,
+  planMapsForNextRank,
+} from "./tempusClient";
+
+describe("Tempus tier_info shape", () => {
+  it("reads numeric tier_info and rating_info", () => {
+    expect(pickClassDifficulty({ "3": 4, "4": 7 }, { "3": 2, "4": 1 }, 3)).toEqual({
+      tier: 4,
+      rating: 2,
+    });
+    expect(pickClassDifficulty({ "3": 4, "4": 7 }, { "3": 2, "4": 1 }, 4)).toEqual({
+      tier: 7,
+      rating: 1,
+    });
+  });
+});
 
 describe("Plaza points", () => {
   it("completion-only tier 3 map", () => {

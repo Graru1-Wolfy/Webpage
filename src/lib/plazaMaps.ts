@@ -71,19 +71,37 @@ export function resolveMapBackground(mapName: string): Promise<string | null> {
   const urls = mapBackgroundUrls(mapName);
   return new Promise((resolve) => {
     let i = 0;
+    let settled = false;
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      if (value) bgCache.set(mapName, value);
+      else bgCache.set(mapName, "fail");
+      resolve(value);
+    };
     const tryNext = () => {
       if (i >= urls.length) {
-        bgCache.set(mapName, "fail");
-        resolve(null);
+        finish(null);
         return;
       }
       const url = urls[i++];
       const img = new Image();
+      // Avoid referrer-based hotlink blocks when the CDN checks Origin/Referer.
+      img.referrerPolicy = "no-referrer";
+      img.decoding = "async";
+      const timer = window.setTimeout(() => {
+        img.onload = null;
+        img.onerror = null;
+        tryNext();
+      }, 8000);
       img.onload = () => {
-        bgCache.set(mapName, url);
-        resolve(url);
+        window.clearTimeout(timer);
+        finish(url);
       };
-      img.onerror = () => tryNext();
+      img.onerror = () => {
+        window.clearTimeout(timer);
+        tryNext();
+      };
       img.src = url;
     };
     tryNext();

@@ -34,19 +34,30 @@ export function RecommendPanel() {
     setError(null);
     try {
       const list = await recommendMaps({ classKey, playerId });
-      setMaps(list.filter((m) => !m.completed).slice(0, 40));
+      const open = list.filter((m) => !m.completed && (m.estGain || 0) > 0);
+      setMaps(open.slice(0, 40));
       if (playerId) {
-        const prog = await getClassRankProgress(classKey, playerId);
-        setProgress(prog);
-        if (prog.ptsNeeded != null) {
-          setPlan(planMapsForNextRank(list, prog.ptsNeeded));
+        try {
+          const prog = await getClassRankProgress(classKey, playerId);
+          setProgress(prog);
+          setPlan(
+            prog.ptsNeeded != null
+              ? planMapsForNextRank(list, prog.ptsNeeded)
+              : planMapsForNextRank(list, 25),
+          );
+        } catch {
+          setProgress(null);
+          setPlan(planMapsForNextRank(list, 25));
         }
       } else {
         setProgress(null);
         setPlan(planMapsForNextRank(list, 25));
       }
     } catch {
-      setError("Recommend needs Tempus. Set a profile on Home, then retry.");
+      setMaps([]);
+      setPlan(null);
+      setProgress(null);
+      setError("Recommend needs Tempus map data. Try Refresh, or check Tempus connectivity.");
     } finally {
       setBusy(false);
     }

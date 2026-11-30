@@ -293,13 +293,38 @@ export function planMapsForNextRank(list: RecMap[], pointsToNext: number) {
   return { maps: picked, totalGain: sum, pointsToNext };
 }
 
-function pickTiers(tierInfo: Record<string, unknown> | undefined, classId: number) {
+/**
+ * Tempus detailedList uses numeric `tier_info` / `rating_info` keyed by class id
+ * (`{ "3": 4, "4": 7 }`). Older shapes used `{ tier, rating }` objects.
+ */
+export function pickClassDifficulty(
+  tierInfo: Record<string, unknown> | undefined,
+  ratingInfo: Record<string, unknown> | undefined,
+  classId: number,
+): { tier: number | null; rating: number | null } {
   const key = String(classId);
-  const info = (tierInfo?.[key] || tierInfo) as { tier?: number; rating?: number } | undefined;
-  return {
-    tier: info?.tier ?? null,
-    rating: info?.rating ?? null,
-  };
+  const rawTier = tierInfo?.[key];
+  const rawRating = ratingInfo?.[key];
+
+  let tier: number | null = null;
+  let rating: number | null = null;
+
+  if (typeof rawTier === "number" && Number.isFinite(rawTier)) {
+    tier = Math.floor(rawTier);
+  } else if (rawTier && typeof rawTier === "object") {
+    const obj = rawTier as { tier?: number; rating?: number };
+    if (typeof obj.tier === "number" && Number.isFinite(obj.tier)) tier = Math.floor(obj.tier);
+    if (typeof obj.rating === "number" && Number.isFinite(obj.rating)) rating = Math.floor(obj.rating);
+  }
+
+  if (typeof rawRating === "number" && Number.isFinite(rawRating)) {
+    rating = Math.floor(rawRating);
+  } else if (rawRating && typeof rawRating === "object") {
+    const obj = rawRating as { rating?: number };
+    if (typeof obj.rating === "number" && Number.isFinite(obj.rating)) rating = Math.floor(obj.rating);
+  }
+
+  return { tier, rating };
 }
 
 export async function recommendMaps({
@@ -313,6 +338,7 @@ export async function recommendMaps({
   const detailed = (await getDetailedMaps()) as Array<{
     name: string;
     tier_info?: Record<string, unknown>;
+    rating_info?: Record<string, unknown>;
   }>;
   let completed = new Set<string>();
   if (playerId) {
@@ -329,7 +355,7 @@ export async function recommendMaps({
   }
 
   const maps = detailed.map((m) => {
-    const { tier, rating } = pickTiers(m.tier_info, classId);
+    const { tier, rating } = pickClassDifficulty(m.tier_info, m.rating_info, classId);
     return {
       name: m.name,
       tier,
@@ -339,7 +365,7 @@ export async function recommendMaps({
   });
   return attachEstPoints(maps).sort((a, b) => {
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    return (a.tier || 99) - (b.tier || 99);
+    return (b.estGain || 0) - (a.estGain || 0) || (a.tier || 99) - (b.tier || 99);
   });
 }
 
