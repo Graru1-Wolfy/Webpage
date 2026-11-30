@@ -166,5 +166,30 @@ var badGroup = await handleRequest(
 );
 assert("group time rejects an unknown class", badGroup.status === 400);
 
+var academy = await handleRequest(
+  request("POST", "https://relay.example/academy-status", "https://graru1-wolfy.github.io", JSON.stringify({
+    addresses: ["185.107.97.9:27015", "bad", "185.107.97.9:27015"]
+  })),
+  function (url) {
+    var target = String(url);
+    if (target !== "https://www.gametracker.com/server_info/185.107.97.9:27015/") throw new Error("unexpected " + target);
+    return Promise.resolve(new Response(
+      '<span id="HTML_num_players">2</span>/<span id="HTML_max_players">24</span>' +
+        '<div id="HTML_curr_map">jump_academy2_rc9a</div>' +
+        '<div id="HTML_online_players">' +
+        '<a href="/player/Alpha/185.107.97.9:27015/">Alpha</a>' +
+        '<a href="/player/Beta/185.107.97.9:27015/">Beta</a>' +
+        "</div>",
+      { status: 200, headers: { "Content-Type": "text/html" } }
+    ));
+  }
+);
+var academyBody = await academy.json();
+assert("academy status 200", academy.status === 200);
+assert("academy dedupes addresses", Array.isArray(academyBody.servers) && academyBody.servers.length === 1);
+assert("academy map", academyBody.servers[0].map === "jump_academy2_rc9a");
+assert("academy roster", academyBody.servers[0].playerList.length === 2 && academyBody.servers[0].playerList[0].name === "Alpha");
+assert("academy query", academyBody.query === "gametracker-server_info");
+
 if (!failed) console.log("relay checks passed");
 process.exitCode = failed;

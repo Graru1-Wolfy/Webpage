@@ -5,3 +5,10 @@ dist
 .env
 .env.*
 node_modules/.tmp
+
+# Local probe / deploy scratch
+_*
+scripts/_tmp*
+scripts/_probe*
+scripts/_build*
+scripts/_embed*

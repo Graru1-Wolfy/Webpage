@@ -263,6 +263,143 @@ async function publicMapCatalog(fetchImpl, origin) {
   return reply({ maps: publicMaps(data) }, 200, origin);
 }
 
+function decodeBasicEntities(text) {
+  return String(text || "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, "\"")
+    .replace(/&#39;/gi, "'")
+    .replace(/&ntilde;/gi, "ñ")
+    .replace(/&Ntilde;/gi, "Ñ")
+    .replace(/&#(\d+);/g, function (_m, code) {
+      var n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeServerAddress(value) {
+  var text = String(value || "").trim();
+  if (!/^[A-Za-z0-9.-]+:\d{1,5}$/.test(text)) return "";
+  var parts = text.split(":");
+  var port = Number(parts[1]);
+  if (!Number.isFinite(port) || port < 1 || port > 65535) return "";
+  return parts[0] + ":" + port;
+}
+
+function parseGameTrackerHtml(html) {
+  if (typeof html !== "string" || !html) return null;
+  var mapMatch = html.match(/id="HTML_curr_map"[^>]*>\s*([^<\s]+)/i);
+  var playersMatch = html.match(/id="HTML_num_players"[^>]*>([^<]+)/i);
+  var maxMatch = html.match(/id="HTML_max_players"[^>]*>([^<]+)/i);
+  var map = mapMatch ? decodeBasicEntities(mapMatch[1]) : "";
+  var players = playersMatch ? wholeNumber(Number(String(playersMatch[1]).trim()), 0, 128) : null;
+  var maxPlayers = maxMatch ? wholeNumber(Number(String(maxMatch[1]).trim()), 0, 128) : null;
+  var roster = [];
+  var rosterBlock = html.match(/id="HTML_online_players">([\s\S]*?)(?:id="HTML_|<div class="blocknew(?!666)|$)/i);
+  var chunk = rosterBlock ? rosterBlock[1] : "";
+  var nameRe = /\/player\/[^\"']+\/[^\"']*\"[^>]*>\s*([^<]+)\s*</gi;
+  var hit;
+  while ((hit = nameRe.exec(chunk)) && roster.length < 64) {
+    var name = decodeBasicEntities(hit[1]);
+    if (name) roster.push({ name: name.slice(0, 64) });
+  }
+  if (players == null && !map && !roster.length) return null;
+  if (players == null && roster.length) players = roster.length;
+  var markedOffline = /Server is currently offline/i.test(html);
+  var online = !markedOffline || !!map || (players != null && players > 0) || roster.length > 0;
+  return {
+    online: online,
+    map: map || "",
+    players: players == null ? 0 : players,
+    maxPlayers: maxPlayers,
+    playerList: roster
+  };
+}
+
+async function fetchGameTrackerStatus(fetchImpl, address) {
+  try {
+    var response = await fetchImpl("https://www.gametracker.com/server_info/" + address + "/", {
+      method: "GET",
+      headers: {
+        Accept: "text/html",
+        "User-Agent": "tf2-hub-relay/1.0",
+        "Cache-Control": "no-store"
+      },
+      cf: { cacheTtl: 0, cacheEverything: false }
+    });
+    if (!response || !response.ok) return null;
+    var html = await response.text();
+    if (html.length > 400000) return null;
+    return parseGameTrackerHtml(html);
+  } catch (error) {
+    return null;
+  }
+}
+
+async function academyStatus(fetchImpl, raw, origin) {
+  var body;
+  try {
+    body = JSON.parse(raw);
+  } catch (error) {
+    return reply({ error: "Expected academy addresses." }, 400, origin);
+  }
+  var list = body && Array.isArray(body.addresses) ? body.addresses : null;
+  if (!list) return reply({ error: "Expected academy addresses." }, 400, origin);
+  var addresses = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < list.length && addresses.length < 40; i++) {
+    var address = normalizeServerAddress(list[i]);
+    if (!address || seen[address]) continue;
+    seen[address] = true;
+    addresses.push(address);
+  }
+  if (!addresses.length) return reply({ error: "Expected academy addresses." }, 400, origin);
+
+  var servers = [];
+  var index = 0;
+  async function next() {
+    while (index < addresses.length) {
+      var address = addresses[index++];
+      var live = await fetchGameTrackerStatus(fetchImpl, address);
+      if (!live) {
+        servers.push({
+          address: address,
+          online: false,
+          map: "",
+          players: 0,
+          maxPlayers: null,
+          playerList: [],
+          unavailable: true
+        });
+        continue;
+      }
+      servers.push({
+        address: address,
+        online: !!live.online,
+        map: live.map || "",
+        players: live.players,
+        maxPlayers: live.maxPlayers,
+        playerList: live.playerList || [],
+        unavailable: false
+      });
+    }
+  }
+  var workers = [];
+  for (var n = 0; n < 6; n++) workers.push(next());
+  await Promise.all(workers);
+  return reply({
+    source: "https://www.gametracker.com/",
+    query: "gametracker-server_info",
+    retrieved: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    note: "Live Jump Academy status from GameTracker HTML pages (proxied; not stored).",
+    servers: servers
+  }, 200, origin);
+}
+
 export async function handleRequest(request, fetchImpl) {
   var origin = request.headers.get("Origin") || "";
   var allowed = allowedOrigin(origin);
@@ -271,7 +408,12 @@ export async function handleRequest(request, fetchImpl) {
     return new Response(null, { status: 204, headers: corsHeaders(origin) });
   }
   var path = new URL(request.url).pathname;
-  if (path !== "/player-records" && path !== "/group-times" && path !== "/maps") {
+  if (
+    path !== "/player-records" &&
+    path !== "/group-times" &&
+    path !== "/maps" &&
+    path !== "/academy-status"
+  ) {
     return reply({ error: "Not found." }, 404, origin);
   }
   if (!allowed) return reply({ error: "Origin not allowed." }, 403, "");
@@ -291,6 +433,10 @@ export async function handleRequest(request, fetchImpl) {
   if (path === "/group-times") {
     if (raw.length > 4000) return reply({ error: "Expected group cutoffs." }, 400, origin);
     return groupTimes(fetchImpl, raw, origin);
+  }
+  if (path === "/academy-status") {
+    if (raw.length > 8000) return reply({ error: "Expected academy addresses." }, 400, origin);
+    return academyStatus(fetchImpl, raw, origin);
   }
   if (raw.length > 64) return reply({ error: "Expected a player id." }, 400, origin);
   var id = "";

@@ -13,20 +13,3 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
-
-/** @deprecated Prefer named imports; kept for gradual migration / CFG standalone. */
-export const JumpHubUtil = {
-  VERSION,
-  EXTERNAL_REL,
-  escapeHtml,
-};
-
-// Hybrid: CodeMirror-era tooling and older call sites may still read window.
-if (typeof window !== "undefined") {
-  window.JumpHubUtil = {
-    ...(window.JumpHubUtil || {}),
-    VERSION,
-    EXTERNAL_REL,
-    escapeHtml,
-  };
-}

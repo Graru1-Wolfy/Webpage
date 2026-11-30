@@ -4,7 +4,7 @@
   "site": "https://jumpacademy.tf/",
   "cdn": "https://cdn.jumpacademy.tf",
   "discord": "https://discord.gg/jumpacademy",
-  "notes": "Seed list for offline fallback. Prefer live GameTracker/site when available. Refresh from jumpacademy.tf/servers.",
+  "notes": "Curated Jump Academy directory. Live map/players/roster come from GameTracker via the Plaza relay.",
   "servers": [
     { "name": "Dedicated Server I | EU", "kind": "dedicated", "region": "EU", "host": "185.107.97.9", "port": 27015, "mapHint": "jump_academy2_rc9a" },
     { "name": "Dedicated Server II | EU", "kind": "dedicated", "region": "EU", "host": "185.107.97.10", "port": 27015, "mapHint": "jump_academy2_rc9a" },

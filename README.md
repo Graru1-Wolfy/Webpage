@@ -26,11 +26,11 @@ GitHub Actions → Pages (`.github/workflows/deploy-pages.yml`). Source must be 
 
 ## Data
 
-- Tempus API for catalog, servers, ranks, player stats and live server rosters (browser → `tempus2.xyz` `statusList`)
-- Plaza relay (`relay/`) for map tags, finishes, and climb cutoffs
-- Jump Academy: curated seed directory only (`public/data/academy-servers.json`) — no public live status API
+- Tempus API for catalog, servers, ranks, player stats, and live server rosters (`statusList`)
+- Plaza relay (`relay/`) for map tags, finishes, climb cutoffs, and live Jump Academy status via GameTracker
+- Jump Academy directory seed: `public/data/academy-servers.json`
 - Jump Fortress: curated events in `public/data/jumpfortress-events.json`
 
 ## Affiliation
 
-Not affiliated with Valve, Tempus, Jump Academy, or Jump Fortress.
+Not affiliated with Valve, Tempus, Jump Academy, Jump Fortress, or GameTracker.

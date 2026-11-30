@@ -141,3 +141,36 @@ export async function fetchRelayGroupTimes(
   return Array.isArray(data.times) ? data.times : [];
 }
 
+export type AcademyLiveStatus = {
+  address: string;
+  online: boolean;
+  map?: string;
+  players?: number;
+  maxPlayers?: number | null;
+  playerList?: Array<{ name: string }>;
+  unavailable?: boolean;
+};
+
+/** Live Jump Academy status via GameTracker pages (Worker proxy; not stored). */
+export async function fetchRelayAcademyStatus(addresses: string[]): Promise<{
+  servers: AcademyLiveStatus[];
+  retrieved?: string;
+  source?: string;
+}> {
+  const cleaned = addresses
+    .map((a) => String(a || "").trim())
+    .filter((a) => /^[A-Za-z0-9.-]+:\d{1,5}$/.test(a))
+    .slice(0, 40);
+  if (!cleaned.length) return { servers: [] };
+  const data = await postRelay<{
+    servers?: AcademyLiveStatus[];
+    retrieved?: string;
+    source?: string;
+  }>("/academy-status", { addresses: cleaned }, 60000);
+  return {
+    servers: Array.isArray(data.servers) ? data.servers : [],
+    retrieved: data.retrieved,
+    source: data.source,
+  };
+}
+

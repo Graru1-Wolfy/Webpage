@@ -5,7 +5,7 @@ export function PrivacyPage() {
     <div className="surface-airy">
       <header className="page-head">
         <h1>Privacy</h1>
-        <p>Jump HUB is client-side. Profile, tags, bounce prefs, challenges, and CFG files stay in this browser.</p>
+        <p>Jump HUB is client-side. Profile and map tags stay in this browser.</p>
       </header>
       <div className="panel">
         <p>
