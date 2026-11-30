@@ -86,9 +86,14 @@ export function formatSuggestPoints(value: number | null | undefined): string {
 
 export function formatDuration(seconds: number | null | undefined): string {
   const total = Number(seconds) || 0;
-  const minutes = Math.floor(total / 60);
-  let rest = (total - minutes * 60).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
-  if (minutes && Number(rest) < 10) rest = `0${rest}`;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  let rest = (total % 60).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  if ((hours || minutes) && Number(rest) < 10) rest = `0${rest}`;
+  if (hours) {
+    const mins = minutes < 10 ? `0${minutes}` : String(minutes);
+    return `${hours}:${mins}:${rest}`;
+  }
   return minutes ? `${minutes}:${rest}` : rest;
 }
 
