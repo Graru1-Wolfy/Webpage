@@ -12,6 +12,7 @@ import {
   loadChallenge,
   setChallengeMapDone,
 } from "../../lib/challenge.js";
+import { suggestedMinTierFromRank, titleFromRank } from "../../lib/rankTitles";
 
 export function RecommendPage() {
   const [classKey, setClassKey] = useState<"soldier" | "demoman">("soldier");
@@ -87,8 +88,9 @@ export function RecommendPage() {
       )}
       {progress && (
         <p className="panel">
-          Rank #{progress.rank ?? "—"} · {Math.round(progress.points).toLocaleString()} pts · target #
-          {progress.targetRank}
+          {titleFromRank(progress.rank).title} · Rank #{progress.rank ?? "—"} ·{" "}
+          {Math.round(progress.points).toLocaleString()} pts · suggested T
+          {suggestedMinTierFromRank(progress.rank)}+ · target #{progress.targetRank}
           {progress.ptsNeeded != null
             ? ` · ~${Math.round(progress.ptsNeeded)} pts to go`
             : ""}

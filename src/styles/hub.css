@@ -368,6 +368,216 @@ a:hover {
   background: var(--bg);
 }
 
+/* —— Plaza-style Maps gallery —— */
+.maps-gallery-head {
+  text-align: center;
+  margin-bottom: 1rem;
+}
+
+.maps-gallery-title {
+  font-family: var(--font-title);
+  font-size: clamp(1.8rem, 4vw, 2.4rem);
+  margin: 0 0 0.35rem;
+}
+
+.maps-suggest {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.maps-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.maps-toolbar input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.maps-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.plaza-map-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chrome);
+  overflow: hidden;
+  background: var(--bg-elev);
+  cursor: pointer;
+  color: var(--text);
+  text-align: left;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.plaza-map-card.has-map-bg {
+  background-image: linear-gradient(to top, rgba(8, 10, 14, 0.92) 0%, rgba(8, 10, 14, 0.25) 55%, transparent 100%),
+    var(--map-bg);
+  background-size: cover;
+  background-position: center;
+}
+
+.plaza-map-card:hover,
+.plaza-map-card.selected {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.plaza-map-overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.75rem 0.85rem;
+}
+
+.plaza-map-name {
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.plaza-map-author {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.plaza-map-meta {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tag filter modal */
+.tag-modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.tag-modal {
+  width: min(560px, 100%);
+  max-height: min(88vh, 720px);
+  overflow: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.tag-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line);
+}
+
+.tag-modal-head h2 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 1.15rem;
+}
+
+.tag-modal-note {
+  margin: 0.85rem 1rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-chrome);
+  background: var(--bg-elev);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.tag-modal-section {
+  padding: 0.5rem 1rem 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.tag-modal-section-title {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-subtitle);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tag-modal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.tag-pill {
+  font-family: var(--font-input);
+  font-size: 0.8rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tag-pill.active {
+  color: var(--text);
+  border-color: rgba(232, 93, 4, 0.55);
+  background: var(--accent-soft);
+}
+
+.tag-pill.accent-sol.active {
+  border-color: rgba(240, 161, 74, 0.55);
+  background: var(--sol-soft);
+  color: var(--sol);
+}
+
+.tag-pill.accent-demo.active {
+  border-color: rgba(110, 181, 224, 0.55);
+  background: var(--demo-soft);
+  color: var(--demo);
+}
+
+.tag-pill.accent-overall.active {
+  border-color: rgba(196, 165, 232, 0.55);
+  background: var(--overall-soft);
+  color: var(--overall);
+}
+
+.tag-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem 1rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 900px) {
+  .maps-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .app-header {
     flex-direction: column;
@@ -383,6 +593,10 @@ a:hover {
 
   .app-main {
     padding: 1rem 0.85rem 2rem;
+  }
+
+  .maps-card-grid {
+    grid-template-columns: 1fr;
   }
 }
 
