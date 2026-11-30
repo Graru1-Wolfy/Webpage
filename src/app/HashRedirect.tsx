@@ -4,10 +4,10 @@ import { useNavigate } from "react-router-dom";
 /** Map legacy hash routes (#cfg, #network, …) to path routes. */
 const HASH_MAP: Record<string, string> = {
   home: "/",
-  network: "/network",
+  network: "/learn#communities",
   learn: "/learn",
-  mechanics: "/mechanics",
-  resources: "/resources",
+  mechanics: "/learn#mechanics",
+  resources: "/learn#resources",
   tools: "/tools",
   cfg: "/cfg",
   editor: "/cfg",

@@ -22,11 +22,18 @@ Open http://127.0.0.1:8080/
 
 ## Routes
 
-Primary nav: `/` Home · `/maps` · `/servers` · `/learn` · `/tools` · `/cfg`
+Primary nav: `/maps` · `/servers` · `/learn` · `/tools`
 
-Also: `/servers?tab=ranks` · `/network` (Jump Academy \| Jump Fortress) · `/mechanics` · `/resources` · `/tools/bounce` · `/tools/recommend` · `/tools/huds` · `/tools/community` · `/privacy`
+Also:
 
-Legacy hashes and old multi-page URLs (`maps.html`, …) redirect into these routes.
+- `/` minimal landing (CTAs + profile)
+- `/servers?tab=ranks`
+- `/learn#paths` · `/learn#mechanics` · `/learn#resources` · `/learn#communities`
+- `/tools/bounce` · `/tools/recommend` · `/tools/huds` · `/tools/community`
+- `/cfg` (from Tools)
+- `/privacy`
+
+Legacy `/mechanics`, `/resources`, `/network` redirect into Learn anchors. Old `maps.html` etc. redirect into SPA routes.
 
 ## Deploy (GitHub Pages)
 
@@ -36,13 +43,9 @@ Workflow: `.github/workflows/deploy-pages.yml` builds the Vite SPA and deploys `
 2. Push to `main` (or run the workflow manually)
 3. Site URL: `https://graru1-wolfy.github.io/Webpage/`
 
-Do not serve the repo root as Pages — raw `index.html` is a Vite shell and stays blank without the build.
-
 ## Data
 
-Static JSON under `public/data/` (bounce setups, HUDs, encyclopedia, `academy-servers.json`, `jumpfortress-events.json`). Tempus/Plaza are live browser APIs.
-
-Root `data/`, `css/`, and `js/` are leftovers from the previous static TF2 Hub; they are not part of the published SPA artifact.
+Static JSON under `public/data/` (bounce setups, HUDs, encyclopedia, `academy-servers.json`, `jumpfortress-events.json`). Tempus is live; Plaza catalog/records go through the Cloudflare relay in `relay/`.
 
 ## Design
 

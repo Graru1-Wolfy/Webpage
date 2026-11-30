@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { publicUrl } from "../../lib/publicUrl";
 
 type Event = {
   id: string;
@@ -25,7 +26,7 @@ export function JumpFortressPanel() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/data/jumpfortress-events.json")
+    fetch(publicUrl("data/jumpfortress-events.json"))
       .then((r) => {
         if (!r.ok) throw new Error("fail");
         return r.json();

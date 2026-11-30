@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { publicUrl } from "../../lib/publicUrl";
 
 type AcademyServer = {
   name: string;
@@ -27,7 +28,7 @@ export function AcademyPanel() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/data/academy-servers.json")
+    fetch(publicUrl("data/academy-servers.json"))
       .then((r) => {
         if (!r.ok) throw new Error("fail");
         return r.json();

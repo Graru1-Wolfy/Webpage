@@ -230,6 +230,14 @@ async function nextPoints(fetchImpl, rank, classIndex) {
   return row && typeof row.amount === "number" ? row.amount : null;
 }
 
+async function publicMapCatalog(fetchImpl, origin) {
+  var data = await readJson(fetchImpl, PLAZA + "maps", 4000000);
+  if (!Array.isArray(data)) {
+    return reply({ error: "Tempus Plaza did not return maps." }, 502, origin);
+  }
+  return reply({ maps: publicMaps(data) }, 200, origin);
+}
+
 export async function handleRequest(request, fetchImpl) {
   var origin = request.headers.get("Origin") || "";
   var allowed = allowedOrigin(origin);
@@ -239,8 +247,14 @@ export async function handleRequest(request, fetchImpl) {
   }
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405, origin);
   var path = new URL(request.url).pathname;
-  if (path !== "/player-records" && path !== "/group-times") return reply({ error: "Not found." }, 404, origin);
+  if (path !== "/player-records" && path !== "/group-times" && path !== "/maps") {
+    return reply({ error: "Not found." }, 404, origin);
+  }
   if (!allowed) return reply({ error: "Origin not allowed." }, 403, "");
+
+  if (path === "/maps") {
+    return publicMapCatalog(fetchImpl, origin);
+  }
 
   var raw;
   try {

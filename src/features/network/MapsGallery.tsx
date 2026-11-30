@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { PLAZA_API, getPlayerStats } from "../../lib/tempusClient";
+import { getPlayerStats } from "../../lib/tempusClient";
+import { fetchRelayMaps } from "../../lib/plazaRelay";
 import { plazaMapUrl, resolveMapBackground } from "../../lib/plazaMaps";
 import { JumpHubTags } from "../../lib/map-tags.js";
 import { MapTagFilterModal } from "./MapTagFilterModal";
 import { loadStoredId } from "../../lib/profileStore";
 import { suggestedMinTierFromRank, titleFromRank } from "../../lib/rankTitles";
 
-type PlazaTag = { id?: number; name: string; color?: string; class?: string };
 type MapRow = {
   name: string;
   id?: number | null;
@@ -22,20 +22,7 @@ type MapRow = {
 type SortKey = "name" | "sol-tier" | "dem-tier" | "newest" | "popular";
 
 async function fetchPlazaMaps(): Promise<MapRow[]> {
-  const res = await fetch(`${PLAZA_API}/maps`, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error(`Plaza ${res.status}`);
-  const data = (await res.json()) as Array<{
-    id?: number;
-    name: string;
-    soldier_tier?: number;
-    demoman_tier?: number;
-    soldier_rating?: number;
-    demoman_rating?: number;
-    soldier_completion_count?: number;
-    demoman_completion_count?: number;
-    tags?: PlazaTag[];
-    authors?: Array<{ name?: string }>;
-  }>;
+  const data = await fetchRelayMaps();
   return data.map((m) => ({
     name: m.name,
     id: m.id ?? null,
@@ -43,10 +30,9 @@ async function fetchPlazaMaps(): Promise<MapRow[]> {
     demTier: m.demoman_tier ?? null,
     solRating: m.soldier_rating ?? null,
     demRating: m.demoman_rating ?? null,
-    authors: (m.authors || []).map((a) => a.name).filter(Boolean).join(", ") || "Unknown",
+    authors: "Unknown",
     tags: (m.tags || []).map((t) => t.name).filter(Boolean),
-    completions:
-      Number(m.soldier_completion_count || 0) + Number(m.demoman_completion_count || 0),
+    completions: 0,
   }));
 }
 
@@ -67,7 +53,7 @@ export function MapsGallery() {
     setBusy(true);
     fetchPlazaMaps()
       .then(setMaps)
-      .catch(() => setError("Could not load Plaza maps. Check api.tempusplaza.com."))
+      .catch(() => setError("Could not load Plaza maps via the Jump HUB relay."))
       .finally(() => setBusy(false));
   }, []);
 
@@ -138,10 +124,11 @@ export function MapsGallery() {
 
   return (
     <div className="maps-gallery surface-dense">
-      <header className="maps-gallery-head">
-        <h2 className="maps-gallery-title">Maps</h2>
-        {suggestNote && <p className="maps-suggest muted">{suggestNote}</p>}
-      </header>
+      {suggestNote && (
+        <p className="maps-suggest muted" style={{ marginTop: 0 }}>
+          {suggestNote}
+        </p>
+      )}
 
       <div className="maps-toolbar panel">
         <input

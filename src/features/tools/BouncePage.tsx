@@ -15,6 +15,7 @@ import {
 } from "../../lib/bounceLogic";
 import { bouncePhysicsTip } from "../../lib/physics-notes.js";
 import { lisToHubSetup, loadLisHeight, normalizeLisHeight } from "../../lib/lis-db.js";
+import { publicUrl } from "../../lib/publicUrl";
 
 export function BouncePage() {
   const [seedSetups, setSeedSetups] = useState<BounceSetup[]>([]);
@@ -27,7 +28,7 @@ export function BouncePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/data/bounce-setups.json")
+    fetch(publicUrl("data/bounce-setups.json"))
       .then((r) => {
         if (!r.ok) throw new Error("fail");
         return r.json();

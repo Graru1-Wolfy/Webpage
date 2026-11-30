@@ -307,18 +307,11 @@ export async function recommendMaps({
   let completed = new Set<string>();
   if (playerId) {
     try {
-      const plaza = await fetch(`${PLAZA_API}/players/${playerId}/all-records`).then((r) =>
-        r.ok ? r.json() : null,
-      );
-      if (plaza && typeof plaza === "object") {
-        const cls = classKey === "demoman" ? "demoman" : "soldier";
-        const rows = (plaza as Record<string, unknown>)[cls];
-        if (Array.isArray(rows)) {
-          for (const row of rows) {
-            const name = (row as { map_name?: string; map?: string }).map_name || (row as { map?: string }).map;
-            if (name) completed.add(String(name));
-          }
-        }
+      const { fetchRelayPlayerRecords } = await import("./plazaRelay");
+      const plaza = await fetchRelayPlayerRecords(playerId);
+      const cls = classKey === "demoman" ? "demoman" : "soldier";
+      for (const row of plaza.records || []) {
+        if (row.class === cls && row.map) completed.add(String(row.map));
       }
     } catch {
       /* plaza optional */

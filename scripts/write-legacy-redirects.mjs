@@ -14,8 +14,8 @@ const REDIRECTS = [
   { file: "ranks.html", to: "servers?tab=ranks", label: "Servers · Ranks" },
   { file: "servers.html", to: "servers", label: "Servers" },
   { file: "records.html", to: "servers", label: "Servers" },
-  { file: "encyclopedia.html", to: "learn", label: "Learn" },
-  { file: "links.html", to: "resources", label: "Resources" },
+  { file: "encyclopedia.html", to: "learn#paths", label: "Learn" },
+  { file: "links.html", to: "learn#resources", label: "Learn · Resources" },
 ];
 
 function stub({ to, label }) {

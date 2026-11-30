@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { publicUrl } from "../../lib/publicUrl";
 
 type Hud = {
   id: string;
@@ -14,7 +15,7 @@ export function HudsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/data/huds.json")
+    fetch(publicUrl("data/huds.json"))
       .then((r) => {
         if (!r.ok) throw new Error("fail");
         return r.json();

@@ -9,8 +9,8 @@ Their trademarks, content, and terms remain with their respective owners.
 | Service | Use in Jump HUB | Link |
 |---------|-----------------|------|
 | **Tempus Network** (`tempus2.xyz`) | Live servers, maps, ranks, player stats (`/api/v0`) | https://tempus2.xyz/ |
-| **Tempus Plaza** (`tempusplaza.com` / `api.tempusplaza.com`) | Map WR video IDs, map background images | https://tempusplaza.com/ |
-| **corsproxy.io** | Fallback browser CORS proxy when Plaza API blocks cross-origin requests | https://corsproxy.io/ |
+| **Tempus Plaza** (`tempusplaza.com` / `api.tempusplaza.com`) | Map backgrounds; catalog/records via Jump HUB Plaza relay | https://tempusplaza.com/ |
+| **Jump HUB Plaza relay** (Cloudflare Worker `tf2-hub-plaza-relay`) | Proxies Plaza maps + player records for github.io / localhost CORS | `relay/` in this repo |
 | **YouTube** | Embedded WR videos (iframe) when a video ID is available | https://www.youtube.com/ |
 | **Steam** | `steam://connect/…` join links for Tempus servers | https://store.steampowered.com/ |
 

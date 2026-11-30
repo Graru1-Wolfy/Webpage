@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import {
   getRanks,
   getServers,
@@ -131,11 +131,6 @@ export function TempusPanel({ hideMapsTab = false }: Props) {
             {t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
-        {hideMapsTab && (
-          <Link to="/maps" className="seg-btn">
-            Maps catalog
-          </Link>
-        )}
       </div>
 
       {error && tab !== "maps" && <p className="error-box">{error}</p>}

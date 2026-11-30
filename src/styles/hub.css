@@ -131,6 +131,62 @@ a:hover {
   font-size: 0.95rem;
 }
 
+.learn-toc {
+  margin: 0 0 1rem;
+  font-size: 0.95rem;
+}
+
+.learn-section {
+  margin: 2rem 0 0;
+  scroll-margin-top: calc(var(--header-h) + 0.75rem);
+}
+
+.learn-section-title {
+  font-family: var(--font-title);
+  font-size: 1.35rem;
+  margin: 0 0 0.35rem;
+}
+
+.learn-section-blurb {
+  margin: 0 0 1rem;
+  font-size: 0.92rem;
+}
+
+.learn-card-title {
+  font-family: var(--font-title);
+  font-size: 1.1rem;
+  margin: 0 0 0.35rem;
+}
+
+.learn-card-blurb {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+}
+
+.learn-list {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.learn-list li {
+  margin-bottom: 0.5rem;
+}
+
+.mech-details {
+  margin-top: 0.5rem;
+}
+
+.mech-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.mech-details[open] summary {
+  color: var(--text);
+}
+
 html,
 body,
 #root {

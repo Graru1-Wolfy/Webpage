@@ -5,7 +5,7 @@ const TOOLS = [
   { to: "/tools/recommend", title: "Recommend", blurb: "Next maps by points / rank goal" },
   { to: "/cfg", title: "CFG editor", blurb: "CodeMirror binds, packs, VFS" },
   { to: "/tools/huds", title: "HUDs", blurb: "Curated jump-friendly HUDs" },
-  { to: "/tools/community", title: "Community", blurb: "Fancy BCheck, Tempus, Academy, Jump Fortress" },
+  { to: "/tools/community", title: "Community", blurb: "Academy, Jump Fortress, external hubs" },
 ];
 
 export function ToolsPage() {
