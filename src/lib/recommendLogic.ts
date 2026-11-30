@@ -1,0 +1,327 @@
+/** Refined Tempus/Plaza map suggestions (ported from legacy js/logic.js). */
+
+export type JumpClass = "soldier" | "demoman";
+export type SuggestGoal = "practice" | "improve" | "points";
+
+export type CatalogMap = {
+  name: string;
+  solTier?: number | null;
+  demTier?: number | null;
+  solRating?: number | null;
+  demRating?: number | null;
+};
+
+export type PlazaMapInfo = {
+  name: string;
+  id?: number;
+  soldier_tier?: number | null;
+  demoman_tier?: number | null;
+  soldier_rating?: number | null;
+  demoman_rating?: number | null;
+  tags?: Array<{ name: string; class?: string }>;
+};
+
+export type PlazaRecord = {
+  map: string;
+  class: JumpClass | string;
+  type?: string;
+  tier?: number | null;
+  rating?: number | null;
+  placement?: number | null;
+  points?: number | null;
+  duration?: number | null;
+};
+
+export type SuggestionItem = {
+  map: CatalogMap;
+  tier: number;
+  rating: number;
+  placement: number;
+  group: string;
+  points: number | null;
+  tags: string[];
+  finished: boolean;
+  improve?: boolean;
+  gain?: number;
+  timeLeft?: number;
+};
+
+const COMPLETION = [1, 2.5, 5, 10, 25, 50, 100, 200, 300, 400];
+const RATING_PTS = [1000, 700, 200, 0];
+const PLACEMENT_PCT: Record<number, number> = {
+  1: 1, 2: 0.5, 3: 0.4, 4: 0.35, 5: 0.3, 6: 0.25, 7: 0.225, 8: 0.2,
+  9: 0.175, 10: 0.15, 11: 0.05, 12: 0.02, 13: 0.01, 14: 0.002, 15: 0,
+};
+
+export function plazaPoints(tier: number, rating: number, placement: number): number | null {
+  const t = Math.floor(Number(tier));
+  const r = Math.floor(Number(rating));
+  const p = Math.floor(Number(placement));
+  if (t < 1 || t > 10 || r < 1 || r > 4 || !(p in PLACEMENT_PCT)) return null;
+  return COMPLETION[t - 1] + RATING_PTS[r - 1] * PLACEMENT_PCT[p];
+}
+
+export function groupName(placement: number | null | undefined): string {
+  const value = Math.floor(Number(placement));
+  if (value === 1) return "WR";
+  if (value >= 2 && value <= 10) return "TT";
+  if (value >= 11 && value <= 15) return `G${value - 10}`;
+  return "";
+}
+
+export function formatSuggestPoints(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+}
+
+function classTier(map: CatalogMap, jumpClass: JumpClass): number | null {
+  const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
+  return typeof tier === "number" && tier >= 1 ? Math.floor(tier) : null;
+}
+
+function classRating(map: CatalogMap, jumpClass: JumpClass): number | null {
+  const rating = jumpClass === "demoman" ? map.demRating : map.solRating;
+  return typeof rating === "number" && rating >= 1 && rating <= 4 ? Math.floor(rating) : null;
+}
+
+export function mapRows(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass): PlazaRecord[] {
+  const expected = jumpClass;
+  const seen: Record<string, true> = Object.create(null);
+  const rows: PlazaRecord[] = [];
+  if (!Array.isArray(records)) return rows;
+  for (const row of records) {
+    if (!row || row.class !== expected) continue;
+    if (row.type && row.type !== "map") continue;
+    if (typeof row.map !== "string" || !/^[A-Za-z0-9_]+$/.test(row.map)) continue;
+    if (seen[row.map]) continue;
+    seen[row.map] = true;
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function finishedMapNames(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass) {
+  const names: Record<string, true> = Object.create(null);
+  for (const row of mapRows(records, jumpClass)) names[row.map] = true;
+  return names;
+}
+
+export function establishedTier(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass): number {
+  const counts: Record<number, number> = Object.create(null);
+  let total = 0;
+  for (const row of mapRows(records, jumpClass)) {
+    const tier = Math.floor(Number(row.tier));
+    if (tier < 1 || tier > 10) continue;
+    counts[tier] = (counts[tier] || 0) + 1;
+    total += 1;
+  }
+  if (!total) return 0;
+  const minimum = Math.max(3, Math.ceil(total * 0.05));
+  for (let tier = 10; tier >= 1; tier--) {
+    if ((counts[tier] || 0) >= minimum) return tier;
+  }
+  for (let tier = 10; tier >= 1; tier--) {
+    if (counts[tier]) return tier;
+  }
+  return 0;
+}
+
+export function usualGroup(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass): string {
+  const counts: Record<string, number> = Object.create(null);
+  for (const row of mapRows(records, jumpClass)) {
+    const name = groupName(row.placement ?? null);
+    if (!name) continue;
+    counts[name] = (counts[name] || 0) + 1;
+  }
+  let best = "";
+  let bestCount = 0;
+  for (const [name, count] of Object.entries(counts)) {
+    if (count > bestCount) {
+      best = name;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function tierCap(established: number, goal: SuggestGoal, chosen?: number | null): number {
+  const picked = Math.floor(Number(chosen));
+  if (picked >= 1 && picked <= 10) return picked;
+  if (!established) return 0;
+  const extra = goal === "practice" ? 0 : goal === "improve" ? 1 : 2;
+  return Math.min(10, established + extra);
+}
+
+function typicalPlacement(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass, tier: number): number {
+  const places: number[] = [];
+  for (const row of mapRows(records, jumpClass)) {
+    if (Math.floor(Number(row.tier)) !== Math.floor(tier)) continue;
+    const placement = Math.floor(Number(row.placement));
+    if (placement >= 1 && placement <= 15) places.push(placement);
+  }
+  if (!places.length) return 15;
+  places.sort((a, b) => a - b);
+  return places[Math.floor((places.length - 1) / 2)];
+}
+
+export function mapTagNames(info: PlazaMapInfo | undefined, jumpClass: JumpClass): string[] {
+  if (!info || !Array.isArray(info.tags)) return [];
+  const allowed: Record<string, boolean> =
+    jumpClass === "demoman"
+      ? { demoman: true, both: true, extra: true }
+      : { soldier: true, both: true, extra: true };
+  const names: string[] = [];
+  for (const tag of info.tags) {
+    if (!tag || typeof tag.name !== "string") continue;
+    if (tag.class && !allowed[tag.class]) continue;
+    names.push(tag.name);
+  }
+  return names;
+}
+
+function suggestionTier(map: CatalogMap, jumpClass: JumpClass, info?: PlazaMapInfo): number | null {
+  if (info) {
+    const plazaTier = jumpClass === "demoman" ? info.demoman_tier : info.soldier_tier;
+    if (typeof plazaTier === "number" && plazaTier >= 1) return Math.floor(plazaTier);
+  }
+  return classTier(map, jumpClass);
+}
+
+function suggestionRating(map: CatalogMap, jumpClass: JumpClass, info?: PlazaMapInfo): number {
+  if (info) {
+    const plazaRating = jumpClass === "demoman" ? info.demoman_rating : info.soldier_rating;
+    if (typeof plazaRating === "number" && plazaRating >= 1 && plazaRating <= 4) {
+      return Math.floor(plazaRating);
+    }
+  }
+  return classRating(map, jumpClass) ?? 4;
+}
+
+function comparePointGap(a: SuggestionItem, b: SuggestionItem, gap: number) {
+  const over = (item: SuggestionItem) => {
+    if (item.points == null) return 200000;
+    if (item.points >= gap) return item.points - gap;
+    return 100000 + (gap - item.points);
+  };
+  const diff = over(a) - over(b);
+  if (diff) return diff;
+  if (a.tier !== b.tier) return a.tier - b.tier;
+  return a.map.name.localeCompare(b.map.name);
+}
+
+export function suggestBand(
+  rank: number | null | undefined,
+  mapCompletions: number | null | undefined,
+  goal: SuggestGoal,
+) {
+  let base = 1;
+  if (typeof rank === "number" && rank > 0) {
+    if (rank <= 50) base = 6;
+    else if (rank <= 200) base = 5;
+    else if (rank <= 1000) base = 4;
+    else if (rank <= 5000) base = 3;
+    else if (rank <= 20000) base = 2;
+    else base = 1;
+  }
+  if (typeof mapCompletions === "number" && mapCompletions < 15) base = Math.min(base, 2);
+  if (goal === "improve") {
+    if (base >= 6) return { min: 8, max: 99 };
+    return { min: base + 1, max: base + 1 };
+  }
+  if (goal === "points") {
+    return { min: base >= 6 ? 8 : base + 1, max: 99 };
+  }
+  return { min: base, max: base === 6 ? 7 : base };
+}
+
+export function selectSuggestions(
+  catalog: CatalogMap[],
+  options: {
+    jumpClass?: JumpClass;
+    goal?: SuggestGoal;
+    records?: PlazaRecord[] | null;
+    plazaMaps?: PlazaMapInfo[] | null;
+    maxTier?: number | null;
+    tags?: string[];
+    gap?: number | null;
+    limit?: number;
+    includeFinished?: boolean;
+  } = {},
+) {
+  const jumpClass: JumpClass = options.jumpClass === "demoman" ? "demoman" : "soldier";
+  const goal: SuggestGoal = options.goal || "practice";
+  const records = options.records || [];
+  const established = establishedTier(records, jumpClass);
+  const cap = tierCap(established, goal, options.maxTier);
+  const finished = finishedMapNames(records, jumpClass);
+  const plaza: Record<string, PlazaMapInfo> = Object.create(null);
+  for (const map of options.plazaMaps || []) {
+    if (map?.name) plaza[map.name] = map;
+  }
+  const wanted = Array.isArray(options.tags) ? options.tags : [];
+  let floor = 1;
+  if (goal === "practice") floor = Math.max(1, established - 1);
+  if (goal === "improve") floor = established + 1;
+  const includeFinished = options.includeFinished !== false;
+  const items: SuggestionItem[] = [];
+  const tagCounts: Record<string, number> = Object.create(null);
+
+  for (const info of options.plazaMaps || []) {
+    const seen: Record<string, true> = Object.create(null);
+    for (const tag of mapTagNames(info, jumpClass)) {
+      if (seen[tag]) continue;
+      seen[tag] = true;
+      tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+    }
+  }
+
+  for (const map of catalog || []) {
+    if (!map || (!includeFinished && finished[map.name])) continue;
+    const info = plaza[map.name];
+    const tier = suggestionTier(map, jumpClass, info);
+    if (!tier || tier > cap || tier < floor) continue;
+    const tags = mapTagNames(info, jumpClass);
+    if (wanted.length && !wanted.some((tag) => tags.includes(tag))) continue;
+    const rating = suggestionRating(map, jumpClass, info);
+    const placement = typicalPlacement(records, jumpClass, tier);
+    items.push({
+      map,
+      tier,
+      rating,
+      placement,
+      group: groupName(placement),
+      points: plazaPoints(tier, rating, placement),
+      tags,
+      finished: !!finished[map.name],
+    });
+  }
+
+  const gap = typeof options.gap === "number" ? options.gap : null;
+  const limit = typeof options.limit === "number" ? options.limit : 40;
+  const fresh = items.filter((item) => !item.finished);
+  const done = items
+    .filter((item) => item.finished)
+    .sort((a, b) => a.tier - b.tier || a.map.name.localeCompare(b.map.name));
+
+  if (goal === "points" && gap != null && gap > 0) {
+    let pool = fresh.filter((item) => item.tier <= established && item.points != null && item.points >= gap);
+    if (!pool.length && typeof options.maxTier !== "number") {
+      pool = fresh.filter((item) => item.tier <= Math.min(cap, established + 1));
+    }
+    if (!pool.length) pool = fresh;
+    pool.sort((a, b) => comparePointGap(a, b, gap));
+    return {
+      established,
+      cap,
+      tagCounts,
+      items: [...pool, ...done].slice(0, limit),
+    };
+  }
+
+  items.sort(
+    (a, b) =>
+      a.tier - b.tier || a.rating - b.rating || a.map.name.localeCompare(b.map.name),
+  );
+  return { established, cap, tagCounts, items: items.slice(0, limit) };
+}

@@ -13,7 +13,9 @@ function notify() {
 
 export function subscribeProfile(fn: Listener) {
   listeners.add(fn);
-  return () => listeners.delete(fn);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 export function loadStoredId(): number | null {
@@ -92,11 +94,19 @@ export async function resolveAndSetPlayer(raw: string) {
     const data = (await searchPlayersAndMaps(parsed.value)) as {
       players?: Array<{ id?: number; name?: string }>;
     };
-    const players = data.players || [];
+    const players = (data.players || []).filter((p) => typeof p.id === "number");
     const q = parsed.value.toLowerCase();
-    const exact = players.find((p) => (p.name || "").toLowerCase() === q);
-    const hit = exact || players[0];
-    id = hit?.id ?? null;
+    const exact = players.filter((p) => (p.name || "").toLowerCase() === q);
+    // Prefer a single exact name match; otherwise require the caller to pick.
+    if (exact.length === 1) {
+      id = exact[0].id ?? null;
+    } else if (players.length === 1) {
+      id = players[0].id ?? null;
+    } else if (exact.length > 1 || players.length > 1) {
+      throw new Error("Multiple Tempus players matched — pick one from the list");
+    } else {
+      id = null;
+    }
   }
   if (!id) throw new Error("Player not found");
   const stats = await getPlayerStats(id);
