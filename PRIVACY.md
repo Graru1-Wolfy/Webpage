@@ -1,56 +1,43 @@
 # Privacy — Jump HUB
 
-Jump HUB is a **client-side** web app. There is **no Jump HUB account server** and no Jump HUB backend that stores your profile. This note is written for EU-oriented transparency (GDPR-relevant processing by *other* parties you contact from the browser).
+Jump HUB is a **client-side** web app. There is **no Jump HUB account server**. This note is for transparency about what stays in the browser and what third parties your browser may contact.
 
 ## What stays in your browser (`localStorage`)
 
 | Key | Purpose |
 |-----|---------|
-| `jumphub.profile.playerId` | Saved Tempus player ID for the Home / Maps profile card |
-| `jumphub.mapTags` | Your map tags (export/import available on Maps) |
-| `jumphub-bounce-prefs-v3` (and legacy `…-v2`) | Bounce tool preference ranking |
-| `jumphub-bounce-filters-v1` | Bounce tool filter UI state |
-| `jumphub-rec-rank-target-v1` | Recommend rank-target mode (next / custom #) |
-| `jumphub-rec-challenge-v1` | Recommend rank-challenge checklist (map names + done flags) |
-| `jumphub.cfg.vfs.v1` | CFG tool in-browser virtual file tree |
+| `jumphub.profile.playerId` | Saved Tempus player ID for profile / Points |
 
-These values never leave your device *because of Jump HUB* unless **you** export them (e.g. map tags JSON) or your browser syncs storage (browser vendor feature).
+Clearing local data (Privacy page) removes that key and any leftover `jumphub.*` / `jumphub-*` keys from older builds on this origin.
+
+These values never leave your device *because of Jump HUB* unless your browser syncs site storage (browser vendor feature).
 
 ## What is sent to third parties
 
-When you use Maps, Servers, profile lookup, or related features, **your browser** may request:
+When you use Maps, Servers, or profile lookup, **your browser** may request:
 
 | Party | Typical data | Why |
 |-------|----------------|-----|
-| **Tempus API** (`tempus2.xyz`) | Public API paths (servers, maps, ranks, player search/stats). Your IP and standard HTTP metadata go to Tempus. If you set a profile, Jump HUB fetches that player’s public Tempus stats. | Live jump network data |
-| **Jump HUB Plaza relay** (`tf2-hub-plaza-relay.*.workers.dev`) | Tempus player ID (POST body) for records/ranks; empty body for the public maps catalog; Jump Academy host:port list for live GameTracker status. Cloudflare Workers processes the request and fetches Plaza / GameTracker server-side. | CORS-safe Plaza maps + Academy live status |
-| **GameTracker** (`gametracker.com`) | Contacted **by the relay** for Jump Academy server pages (map, player count, roster). | Live Academy server status |
-| **Tempus Plaza** (`api.tempusplaza.com`, `tempusplaza.com`) | Contacted **by the relay** (not directly by the browser for catalog/records). Browser may still load map background images from `tempusplaza.com`. | Map catalog, WR metadata, backgrounds |
-| **YouTube** | Embed/watch requests for WR video IDs | Video playback |
-| **Google Fonts** | Font asset requests | UI fonts |
-| **Steam client** | Local `steam://` connect URLs when you click Join | Join Tempus / Academy servers |
+| **Tempus API** (`tempus2.xyz`) | Public API paths (servers, maps, ranks, player search/stats). Your IP and HTTP metadata go to Tempus. | Live jump network data |
+| **Jump HUB Plaza relay** (`*.workers.dev`) | Tempus player ID (POST) for records/ranks; public map/course/bonus catalogs; group-time cutoffs; Jump Academy host list for GameTracker status. | CORS-safe Plaza + Academy live status |
+| **GameTracker** | Contacted **by the relay** for Jump Academy server pages. | Academy map/players/roster |
+| **Tempus Plaza** | Contacted **by the relay** for catalogs/records; browser may load map backgrounds from `tempusplaza.com`. | Tags, finishes, backgrounds |
+| **YouTube** | Embed/watch when a WR video is opened | Video playback |
+| **Google Fonts** | Font assets | UI fonts |
+| **Steam client** | Local `steam://` connect when you click Join | Join servers |
 
-Tempus **server lists and rosters** come live from the Tempus API in your browser (`/servers/statusList`, including public player names when Tempus provides them). Jump Academy live map/players/roster come from GameTracker pages via the Plaza relay (not stored). If either source is unavailable, the UI shows Unable to get.
-
-Jump HUB does not set its own analytics cookies. Embedded YouTube and other third-party sites may set their own cookies or use similar tech under **their** policies.
+Jump HUB does not set its own analytics cookies. Embedded third parties may use their own tech under their policies.
 
 ## Plaza relay
 
-Plaza’s API blocks most browser Origins. Jump HUB uses a small Cloudflare Worker (`tf2-hub-plaza-relay` on `confusion-quartz.workers.dev`) that allows `https://graru1-wolfy.github.io` and local `http://localhost` / `127.0.0.1`. The worker does not store player lookups or server status (no KV/D1/cache bindings). Source: `relay/` in this repository.
-
-The **map catalog itself loads from Tempus** without the relay. The relay only enriches Plaza gameplay tags. Browser extensions such as **NoScript** often block `*.workers.dev`; allow `confusion-quartz.workers.dev` if you want those tags.
+Plaza’s API blocks most browser Origins. The Worker allows `https://graru1-wolfy.github.io` and local `http://localhost` / `127.0.0.1`. It does not store player lookups (no KV/D1/cache bindings). Source: `relay/` in this repository.
 
 ## Your controls
 
 - **Clear profile** — Home profile card → Clear  
 - **Clear all local Jump HUB data** — Privacy page → “Clear local Jump HUB data”  
-- **Export / import map tags** — Maps  
 - **Browser controls** — clear site data for this origin anytime  
 
-## Controllers
+## Affiliation
 
-For data processed by Tempus, Plaza, Cloudflare (relay host), YouTube, Google Fonts, cdnjs, Fancy BCheck (GitHub Pages), or Steam, those organizations are independent controllers (or processors under their terms). Jump HUB authors only ship static files you host or open locally.
-
-## Commercial / company publishing
-
-If you publish Jump HUB as a legal entity in the EU/EEA, add an **Impressum / imprint**, a contact address, and a formal privacy notice naming the controller — do not invent company details in this file.
+Unofficial community toolkit — not affiliated with Valve, Tempus, Jump Academy, Jump Fortress, or GameTracker.

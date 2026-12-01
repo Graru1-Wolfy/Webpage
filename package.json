@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/write-legacy-redirects.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",

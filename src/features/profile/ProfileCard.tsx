@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { searchPlayersAndMaps } from "../../lib/tempusClient";
+import { searchPlayersAndMaps } from "../../data/tempus/tempusClient";
 import {
   clearProfile,
   formatPoints,
@@ -11,9 +11,9 @@ import {
   resolveAndSetPlayer,
   subscribeProfile,
   tempusPlayerUrl,
-} from "../../lib/profileStore";
-import { titleFromRank } from "../../lib/rankTitles";
-import { DEMOMAN_ICON, SOLDIER_ICON } from "../network/classIcons";
+} from "./profileStore";
+import { titleFromRank } from "../../shared/rankTitles";
+import { DEMOMAN_ICON, SOLDIER_ICON } from "../maps/classIcons";
 
 type Stats = {
   player_info?: { id?: number; name?: string; steamid?: string };

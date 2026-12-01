@@ -14,7 +14,6 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.join(root, "src"),
-      "@lib": path.join(root, "src/lib"),
       "@features": path.join(root, "src/features"),
     },
   },

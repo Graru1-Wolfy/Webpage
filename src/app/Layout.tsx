@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { VERSION } from "../lib/util.js";
+import { VERSION } from "../shared/VERSION";
 
 const NAV = [
   { to: "/maps", label: "Maps" },

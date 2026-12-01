@@ -1,12 +1,22 @@
-// Forwards one player's finished Tempus Plaza runs and the public map tags.
-// The player id stays in the request body so the URL path is not a lookup list.
-// Nothing is written to KV, D1, or the Cache API. Server lists are live from Tempus in the browser.
+// Jump HUB Plaza relay — CORS-safe proxy for Tempus Plaza (+ Academy via GameTracker).
+// Player id stays in the POST body (not the URL). No KV / D1 / Cache API writes.
+//
+// Sections:
+//   1. CORS / replies
+//   2. Shared parsers
+//   3. Player records + ranks
+//   4. Public maps / courses / bonuses
+//   5. Group-time cutoffs
+//   6. Jump Academy (GameTracker)
+//   7. Request router
 
 var PLAZA = "https://api.tempusplaza.com/";
 
 var ALLOWED_ORIGINS = {
   "https://graru1-wolfy.github.io": true
 };
+
+// --- 1. CORS / replies ---
 
 function allowedOrigin(origin) {
   if (ALLOWED_ORIGINS[origin]) return true;
@@ -40,6 +50,8 @@ function reply(body, status, origin) {
   return new Response(JSON.stringify(body), { status: status, headers: headers });
 }
 
+// --- 2. Shared parsers ---
+
 function playerId(value) {
   var id = String(value == null ? "" : value).trim();
   return /^[1-9][0-9]{0,9}$/.test(id) ? id : "";
@@ -63,6 +75,8 @@ function wholeNumber(value, min, max) {
 function pointsNumber(value) {
   return typeof value === "number" && isFinite(value) ? value : null;
 }
+
+// --- 3. Player records + ranks ---
 
 function finishedRuns(rows) {
   if (!Array.isArray(rows)) return null;
@@ -115,6 +129,8 @@ function finishedRuns(rows) {
   }
   return records;
 }
+
+// --- 4. Public maps / courses / bonuses ---
 
 function publicZones(rows, zoneType) {
   if (!Array.isArray(rows)) return [];
@@ -258,6 +274,8 @@ async function readJson(fetchImpl, url, limit) {
   }
 }
 
+// --- 5. Group-time cutoffs ---
+
 function groupCuts(raw) {
   var body;
   try {
@@ -359,6 +377,8 @@ async function publicMapCatalog(fetchImpl, origin) {
   }
   return reply({ maps: publicMaps(data) }, 200, origin);
 }
+
+// --- 6. Jump Academy (GameTracker) ---
 
 function decodeBasicEntities(text) {
   return String(text || "")
@@ -516,6 +536,8 @@ async function academyStatus(fetchImpl, raw, origin) {
     servers: servers
   }, 200, origin);
 }
+
+// --- 7. Request router ---
 
 export async function handleRequest(request, fetchImpl) {
   var origin = request.headers.get("Origin") || "";
