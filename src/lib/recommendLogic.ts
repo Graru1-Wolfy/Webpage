@@ -181,12 +181,19 @@ export function nextGroupStep(placement: number | null | undefined): ImproveStep
 export function groupPointGain(record: PlazaRecord | null | undefined) {
   if (!record) return null;
   const next = nextGroupStep(record.placement ?? null);
-  if (!next || typeof record.points !== "number") return null;
+  if (!next) return null;
   if (record.tier == null || record.rating == null) return null;
-  const nextPoints = plazaPoints(record.tier, record.rating, next.placement, record.type || "map");
+  const zone = record.type || "map";
+  const nextPoints = plazaPoints(record.tier, record.rating, next.placement, zone);
   if (nextPoints == null) return null;
-  const gain = Math.round((nextPoints - record.points) * 100) / 100;
-  if (!(gain > 0)) return null;
+  const current =
+    typeof record.points === "number"
+      ? record.points
+      : plazaPoints(record.tier, record.rating, Math.floor(Number(record.placement)), zone);
+  if (typeof current !== "number") return null;
+  const gain = Math.round((nextPoints - current) * 100) / 100;
+  // R4 (and similar) can legally yield 0 — still a resolved improve step.
+  if (!(gain >= 0) || !Number.isFinite(gain)) return null;
   return { group: next.group, placement: next.placement, label: next.label, points: nextPoints, gain };
 }
 

@@ -1463,7 +1463,9 @@ export function MapsGallery() {
         : finishesByKey[zoneFinishKey(name, zoneType, zoneIndex, cls)];
     if (finished) {
       const gain = groupPointGain(finished);
-      return gain && gain.gain > 0 ? gain.gain : null;
+      // Include 0 for R4 / flat improves and WR (no next step) so the button can show +0.
+      if (gain) return gain.gain;
+      return 0;
     }
     const catalogRow =
       zoneType === "map"
@@ -1483,6 +1485,7 @@ export function MapsGallery() {
         if (typeof coursePts === "number" && coursePts > 0) total += coursePts;
       }
     }
+    // No tier for this class → not scoreable; omit To-do points entirely.
     return total > 0 ? Math.round(total * 100) / 100 : null;
   }
 
@@ -2186,8 +2189,9 @@ export function MapsGallery() {
           const todoClass = viewClass ?? jumpClass;
           const intended = intendedFromPlaza(m.intendedClass);
           const todoPts = suggestPointsByCard[m.cardKey];
+          // Show +N including +0 (R4/WR); hide the control when points are unknown (e.g. no class tier).
           const todoPtsLabel =
-            typeof todoPts === "number" && todoPts > 0 ? `+${formatSuggestPoints(todoPts)}` : "";
+            typeof todoPts === "number" ? `+${formatSuggestPoints(todoPts)}` : "";
           // Card title: show zone suffix for course/bonus cards.
           const cardTitle =
             m.zoneType === "course"
@@ -2310,7 +2314,7 @@ export function MapsGallery() {
                     </span>
                   )}
 
-                  {recommendOn && (
+                  {recommendOn && typeof todoPts === "number" && (
                     <span className="map-card-finish-row">
                       <span className="map-card-todo-row">
                         {todoList.some((t) => t.key === m.cardKey && t.jumpClass === todoClass) ? (
@@ -2340,7 +2344,7 @@ export function MapsGallery() {
                               );
                             }}
                           >
-                            To-do{todoPtsLabel ? ` ${todoPtsLabel}` : ""}
+                            To-do {todoPtsLabel}
                           </button>
                         )}
                       </span>

@@ -92,4 +92,32 @@ describe("Improve steps beyond G2", () => {
     expect(gain?.label).toBe("TT");
     expect(gain?.gain).toBeGreaterThan(0);
   });
+
+  it("resolves R4 improve steps as +0 and fills missing record.points", () => {
+    const r4 = groupPointGain({
+      map: "jump_x",
+      class: "soldier",
+      type: "map",
+      tier: 3,
+      rating: 4,
+      placement: 15,
+      points: plazaPoints(3, 4, 15, "map") ?? 0,
+      duration: 40,
+    });
+    expect(r4?.label).toBe("G4");
+    expect(r4?.gain).toBe(0);
+
+    const inferred = groupPointGain({
+      map: "jump_x",
+      class: "soldier",
+      type: "course",
+      tier: 2,
+      rating: 3,
+      placement: 11,
+      points: null,
+      duration: 12,
+    });
+    expect(inferred?.label).toBe("TT");
+    expect(inferred?.gain).toBeGreaterThan(0);
+  });
 });
