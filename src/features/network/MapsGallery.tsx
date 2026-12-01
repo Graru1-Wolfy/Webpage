@@ -363,8 +363,10 @@ export function MapsGallery() {
   const [playerBusy, setPlayerBusy] = useState(false);
   const [recommendStatus, setRecommendStatus] = useState("");
   const [recommendDetail, setRecommendDetail] = useState("");
-  const [groupTimeCache, setGroupTimeCache] = useState<Record<string, number | false>>({});
+  /** Successful cutoff durations only. Misses live in groupTimeMiss so they can retry. */
+  const [groupTimeCache, setGroupTimeCache] = useState<Record<string, number>>({});
   const groupTimeFlight = useRef<Record<string, true>>({});
+  const groupTimeMiss = useRef<Record<string, { tries: number; nextAt: number }>>({});
 
   // Zone-kind state: which category is displayed in the gallery.
   const [zoneKind, setZoneKind] = useState<ZoneType>("map");
@@ -385,6 +387,22 @@ export function MapsGallery() {
     }
     return map;
   }, [plazaMaps, zoneInfoByCard]);
+
+  /** Resolve cutoff board info. Zone records must not fall back to the parent map board. */
+  function plazaInfoForRecord(row: PlazaRecord): PlazaMapInfo | null {
+    const ztype = normalizeZoneType(row.type);
+    if (ztype === "map") return plazaByName[row.map] ?? null;
+    if (typeof row.map_id === "number") {
+      const key = `${ztype}:${row.map_id}:${row.index ?? 0}`;
+      if (plazaByName[key]) return plazaByName[key];
+    }
+    const rows = ztype === "course" ? courseRows : bonusRows;
+    const match = rows.find(
+      (z) => z.name === row.map && z.zoneIndex === row.index && (z.zoneBaseKey ?? z.cardKey),
+    );
+    if (match) return plazaByName[match.zoneBaseKey ?? match.cardKey] ?? null;
+    return null;
+  }
 
   useEffect(() => {
     setBusy(true);
@@ -686,13 +704,8 @@ export function MapsGallery() {
     const step = nextGroupStep(row.placement ?? null);
     if (!step) return null;
     const cls = recordClass(row);
-    // For zone records, prefer zone-specific PlazaMapInfo keyed by cardKey.
     const ztype = normalizeZoneType(row.type);
-    const zoneCardKey =
-      ztype !== "map" && row.map_id != null
-        ? `${ztype}:${row.map_id}:${row.index ?? 0}`
-        : null;
-    const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
+    const info = plazaInfoForRecord(row);
     const rank = cutoffRank(info, cls, step.group);
     if (!info || typeof info.id !== "number" || rank == null) return null;
     const key = groupTimeCacheKey(cls, {
@@ -1057,10 +1070,14 @@ export function MapsGallery() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageItems]);
 
+  // Drop retry cooldowns when the visible catalog or Points class changes so times can reload.
+  useEffect(() => {
+    groupTimeMiss.current = Object.create(null);
+  }, [zoneKind, jumpClass]);
+
   // Lazy-fetch Plaza group cutoffs for visible finishes; pump until the page is covered.
   useEffect(() => {
     if (recordsState !== "ready" || !records?.length) return;
-    const recordRows = records;
     let cancelled = false;
     type Cut = {
       id: number;
@@ -1071,81 +1088,113 @@ export function MapsGallery() {
       type: ZoneType;
       index: number | null;
     };
-    const PAGE_BATCH = 10;
-    const mirror: Record<string, number | false> = { ...groupTimeCache };
+    const PAGE_BATCH = 8;
+    const mirror: Record<string, number> = { ...groupTimeCache };
     const ownedFlights: string[] = [];
+    const MAX_MISS_TRIES = 4;
+
+    function resolveOpenRow(): MapRow | null {
+      if (!selected) return null;
+      return (
+        maps.find((m) => m.cardKey === selected) ??
+        courseRows.find(
+          (m) =>
+            m.cardKey === selected ||
+            `${m.cardKey}:soldier` === selected ||
+            `${m.cardKey}:demoman` === selected,
+        ) ??
+        bonusRows.find(
+          (m) =>
+            m.cardKey === selected ||
+            `${m.cardKey}:soldier` === selected ||
+            `${m.cardKey}:demoman` === selected,
+        ) ??
+        null
+      );
+    }
+
+    function pushCutFromRecord(row: PlazaRecord | undefined, out: Cut[], seen: Record<string, true>) {
+      if (!row || (row.class !== "soldier" && row.class !== "demoman")) return;
+      if (typeof row.duration !== "number") return;
+      const ztype = normalizeZoneType(row.type);
+      const cls = recordClass(row);
+      const step = nextGroupStep(row.placement ?? null);
+      if (!step) return;
+      const info = plazaInfoForRecord(row);
+      const rank = cutoffRank(info, cls, step.group);
+      if (!info || typeof info.id !== "number" || rank == null) return;
+      const zoneIndex = ztype === "map" ? null : Math.floor(Number(row.index) || 0) || null;
+      if (ztype !== "map" && zoneIndex == null) return;
+      const key = groupTimeCacheKey(cls, { id: info.id, rank, type: ztype, index: zoneIndex });
+      if (seen[key] || key in mirror || groupTimeFlight.current[key]) return;
+      const miss = groupTimeMiss.current[key];
+      if (miss) {
+        if (miss.tries >= MAX_MISS_TRIES) return;
+        if (Date.now() < miss.nextAt) return;
+      }
+      seen[key] = true;
+      const gain = groupPointGain(row);
+      out.push({
+        id: info.id,
+        rank,
+        key,
+        gain: gain ? gain.gain : 0,
+        cls,
+        type: ztype,
+        index: zoneIndex,
+      });
+    }
 
     function collectCuts(): Cut[] {
-      // Prefer zone base keys (without class suffix) so both class cards share cutoffs.
-      const preferredCardKeys = new Set(pageItems.map((m) => m.zoneBaseKey ?? m.cardKey));
-      if (selected) {
-        const open =
-          maps.find((m) => m.cardKey === selected) ??
-          courseRows.find(
-            (m) =>
-              m.cardKey === selected ||
-              `${m.cardKey}:soldier` === selected ||
-              `${m.cardKey}:demoman` === selected,
-          ) ??
-          bonusRows.find(
-            (m) =>
-              m.cardKey === selected ||
-              `${m.cardKey}:soldier` === selected ||
-              `${m.cardKey}:demoman` === selected,
-          ) ??
-          null;
-        if (open) {
-          preferredCardKeys.add(open.zoneBaseKey ?? open.cardKey);
-          const parentName = open.name;
-          for (const z of courseRows) {
-            if (z.name === parentName) preferredCardKeys.add(z.cardKey);
-          }
-          for (const z of bonusRows) {
-            if (z.name === parentName) preferredCardKeys.add(z.cardKey);
-          }
-        }
-      }
       const out: Cut[] = [];
       const seen: Record<string, true> = Object.create(null);
-      for (const row of recordRows) {
-        if (!row) continue;
-        if (row.class !== "soldier" && row.class !== "demoman") continue;
-        const ztype = normalizeZoneType(row.type);
-        // Reconstruct this record's cardKey to check visibility.
-        const recCardKey =
-          ztype === "map"
-            ? row.map
-            : row.map_id != null
-              ? `${ztype}:${row.map_id}:${row.index ?? 0}`
-              : null;
-        if (!recCardKey || !preferredCardKeys.has(recCardKey)) continue;
-        const cls = recordClass(row);
-        const step = nextGroupStep(row.placement ?? null);
-        // Zone-aware PlazaMapInfo lookup.
-        const zoneCardKey =
-          ztype !== "map" && row.map_id != null
-            ? `${ztype}:${row.map_id}:${row.index ?? 0}`
-            : null;
-        const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
-        if (!step || typeof row.duration !== "number") continue;
-        const rank = cutoffRank(info, cls, step.group);
-        if (!info || typeof info.id !== "number" || rank == null) continue;
-        const zoneIndex = ztype === "map" ? null : Math.floor(Number(row.index) || 0) || null;
-        if (ztype !== "map" && zoneIndex == null) continue;
-        const key = groupTimeCacheKey(cls, { id: info.id, rank, type: ztype, index: zoneIndex });
-        if (seen[key] || key in mirror || groupTimeFlight.current[key]) continue;
-        seen[key] = true;
-        const gain = groupPointGain(row);
-        out.push({
-          id: info.id,
-          rank,
-          key,
-          gain: gain ? gain.gain : 0,
-          cls,
-          type: ztype,
-          index: zoneIndex,
-        });
+
+      // Bind each visible card to its own class finish so sol/demo never cross.
+      for (const card of pageItems) {
+        if (card.viewClass) {
+          pushCutFromRecord(finishByCard[card.cardKey], out, seen);
+          continue;
+        }
+        const both = finishesByMap[card.name];
+        pushCutFromRecord(both?.soldier, out, seen);
+        pushCutFromRecord(both?.demoman, out, seen);
       }
+
+      // Detail modal: always include parent map finishes + that map's zones.
+      const open = resolveOpenRow();
+      if (open) {
+        const parentName = open.name;
+        const both = finishesByMap[parentName];
+        pushCutFromRecord(both?.soldier, out, seen);
+        pushCutFromRecord(both?.demoman, out, seen);
+        for (const z of courseRows) {
+          if (z.name !== parentName) continue;
+          pushCutFromRecord(
+            finishesByKey[zoneFinishKey(z.name, "course", z.zoneIndex, "soldier")],
+            out,
+            seen,
+          );
+          pushCutFromRecord(
+            finishesByKey[zoneFinishKey(z.name, "course", z.zoneIndex, "demoman")],
+            out,
+            seen,
+          );
+        }
+        for (const z of bonusRows) {
+          if (z.name !== parentName) continue;
+          pushCutFromRecord(
+            finishesByKey[zoneFinishKey(z.name, "bonus", z.zoneIndex, "soldier")],
+            out,
+            seen,
+          );
+          pushCutFromRecord(
+            finishesByKey[zoneFinishKey(z.name, "bonus", z.zoneIndex, "demoman")],
+            out,
+            seen,
+          );
+        }
+      }
+
       out.sort((a, b) => b.gain - a.gain);
       return out;
     }
@@ -1153,6 +1202,22 @@ export function MapsGallery() {
     function clearOwnedFlights() {
       for (const key of ownedFlights) delete groupTimeFlight.current[key];
       ownedFlights.length = 0;
+    }
+
+    function markMisses(cuts: Cut[], found: Record<string, true>) {
+      const now = Date.now();
+      for (const cut of cuts) {
+        if (found[cut.key] || cut.key in mirror) {
+          delete groupTimeMiss.current[cut.key];
+          continue;
+        }
+        const prev = groupTimeMiss.current[cut.key];
+        const tries = (prev?.tries ?? 0) + 1;
+        groupTimeMiss.current[cut.key] = {
+          tries,
+          nextAt: now + Math.min(15000, 1500 * tries),
+        };
+      }
     }
 
     async function fetchBatch(cuts: Cut[]) {
@@ -1173,26 +1238,44 @@ export function MapsGallery() {
             );
           }),
         );
+        if (cancelled) return;
         const found: Record<string, true> = Object.create(null);
         for (let i = 0; i < results.length; i++) {
           const cls = i === 0 ? "soldier" : "demoman";
+          const requested = byClass[cls];
           for (const row of results[i]) {
-            const key = groupTimeCacheKey(cls, row);
+            if (typeof row.duration !== "number" || !Number.isFinite(row.duration)) continue;
+            // Prefer matching the exact cut we asked for so missing type/index on the
+            // response cannot write a map-keyed duration into a course/bonus slot.
+            const match =
+              requested.find(
+                (cut) =>
+                  cut.id === row.id &&
+                  cut.rank === row.rank &&
+                  cut.type === (row.type === "course" || row.type === "bonus" ? row.type : cut.type) &&
+                  (cut.type === "map" || cut.index === (row.index ?? cut.index)),
+              ) ?? null;
+            const key = match
+              ? match.key
+              : groupTimeCacheKey(cls, {
+                  id: row.id,
+                  rank: row.rank,
+                  type: row.type,
+                  index: row.index,
+                });
             mirror[key] = row.duration;
             found[key] = true;
+            delete groupTimeMiss.current[key];
           }
         }
-        for (const cut of cuts) {
-          if (!found[cut.key] && !(cut.key in mirror)) mirror[cut.key] = false;
-        }
+        markMisses(cuts, found);
         clearOwnedFlights();
-        if (!cancelled) setGroupTimeCache({ ...mirror });
+        setGroupTimeCache({ ...mirror });
       } catch {
-        clearOwnedFlights();
         if (cancelled) return;
-        for (const cut of cuts) {
-          if (!(cut.key in mirror)) mirror[cut.key] = false;
-        }
+        markMisses(cuts, Object.create(null));
+        clearOwnedFlights();
+        // Keep prior successes; misses retry via groupTimeMiss.
         setGroupTimeCache({ ...mirror });
       }
     }
@@ -1200,10 +1283,20 @@ export function MapsGallery() {
     async function pump() {
       while (!cancelled) {
         const pending = collectCuts().slice(0, PAGE_BATCH);
-        if (!pending.length) break;
+        if (!pending.length) {
+          // Wait for miss cooldowns before giving up entirely.
+          const soonest = Object.values(groupTimeMiss.current).reduce((min, miss) => {
+            if (!miss || miss.tries >= MAX_MISS_TRIES) return min;
+            return min == null ? miss.nextAt : Math.min(min, miss.nextAt);
+          }, null as number | null);
+          if (soonest == null) break;
+          const wait = Math.max(50, soonest - Date.now());
+          await new Promise((r) => window.setTimeout(r, Math.min(wait, 3000)));
+          continue;
+        }
         await fetchBatch(pending);
         if (cancelled) break;
-        await new Promise((r) => window.setTimeout(r, 30));
+        await new Promise((r) => window.setTimeout(r, 40));
       }
     }
 
@@ -1212,9 +1305,23 @@ export function MapsGallery() {
       cancelled = true;
       clearOwnedFlights();
     };
-    // Pump chains batches itself; restart only when the visible page / finishes / modal change.
+    // Pump chains batches itself; restart when visible finishes / modal / class context change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageItems, records, recordsState, plazaByName, finishesByMap, selected, courseRows, bonusRows, maps]);
+  }, [
+    pageItems,
+    records,
+    recordsState,
+    plazaByName,
+    finishesByMap,
+    finishesByKey,
+    finishByCard,
+    selected,
+    courseRows,
+    bonusRows,
+    maps,
+    zoneKind,
+    jumpClass,
+  ]);
 
   function clearFilters() {
     setQuery("");
@@ -1322,13 +1429,8 @@ export function MapsGallery() {
       return label ? `${group} · ${label}→${step.group}` : [group, rating].filter(Boolean).join(" · ");
     }
     const cls = recordClass(row);
-    // Zone-aware info lookup (matches timeLeftFor logic).
     const ztype = normalizeZoneType(row.type);
-    const zoneCardKey =
-      ztype !== "map" && row.map_id != null
-        ? `${ztype}:${row.map_id}:${row.index ?? 0}`
-        : null;
-    const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
+    const info = plazaInfoForRecord(row);
     const rank = cutoffRank(info, cls, step.group);
     const key =
       info && typeof info.id === "number" && rank != null
@@ -1339,11 +1441,13 @@ export function MapsGallery() {
             index: ztype === "map" ? null : row.index ?? null,
           })
         : null;
-    if (key && !(key in groupTimeCache) && !(key in groupTimeFlight.current)) {
-      return `${group} · …→${step.group}`;
-    }
-    if (key && !(key in groupTimeCache)) return `${group} · …→${step.group}`;
-    // Cutoff missing/failed — show group + rating for context.
+    if (!key) return [group, rating].filter(Boolean).join(" · ");
+    const miss = groupTimeMiss.current[key];
+    const pending =
+      !(key in groupTimeCache) &&
+      (key in groupTimeFlight.current || !miss || miss.tries < 4);
+    if (pending) return `${group} · …→${step.group}`;
+    // Cutoff unavailable after retries — show group + rating for context.
     return [group, rating].filter(Boolean).join(" · ");
   }
 
