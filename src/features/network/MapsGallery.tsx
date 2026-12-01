@@ -660,29 +660,25 @@ export function MapsGallery() {
     return out;
   }, [finishesByMap, jumpClass]);
 
-  /** Split each course/bonus into Soldier + Demoman cards that match `.map-card-class`. */
-  function splitZoneClassCards(rows: MapRow[]): MapRow[] {
-    const out: MapRow[] = [];
-    for (const row of rows) {
+  /** One class-scoped card per course/bonus, matching the active Points class. */
+  function splitZoneClassCards(rows: MapRow[], viewClass: JumpClass): MapRow[] {
+    return rows.map((row) => {
       const baseKey = row.zoneBaseKey ?? row.cardKey;
-      for (const viewClass of ["soldier", "demoman"] as const) {
-        out.push({
-          ...row,
-          cardKey: `${baseKey}:${viewClass}`,
-          zoneBaseKey: baseKey,
-          viewClass,
-        });
-      }
-    }
-    return out;
+      return {
+        ...row,
+        cardKey: `${baseKey}:${viewClass}`,
+        zoneBaseKey: baseKey,
+        viewClass,
+      };
+    });
   }
 
   /** Current display set: maps, or class-scoped course/bonus cards. */
   const displayItems = useMemo((): MapRow[] => {
-    if (zoneKind === "course") return splitZoneClassCards(courseRows);
-    if (zoneKind === "bonus") return splitZoneClassCards(bonusRows);
+    if (zoneKind === "course") return splitZoneClassCards(courseRows, jumpClass);
+    if (zoneKind === "bonus") return splitZoneClassCards(bonusRows, jumpClass);
     return maps;
-  }, [zoneKind, maps, courseRows, bonusRows]);
+  }, [zoneKind, maps, courseRows, bonusRows, jumpClass]);
 
   /** Finish keyed by display cardKey (class-scoped for zones). */
   const finishByCard = useMemo(() => {
@@ -996,6 +992,16 @@ export function MapsGallery() {
     jumpClass,
     zoneKind,
   ]);
+
+  // Keep an open course/bonus selection on the active Points class card.
+  useEffect(() => {
+    if (!selected) return;
+    if (selected.endsWith(":soldier") || selected.endsWith(":demoman")) {
+      const base = selected.replace(/:(?:soldier|demoman)$/, "");
+      const next = `${base}:${jumpClass}`;
+      if (next !== selected) setSelected(next);
+    }
+  }, [jumpClass, selected]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
