@@ -109,6 +109,8 @@ const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0] as const;
 const RATINGS = [1, 2, 3, 4] as const;
 const PAGE_SIZE = 24;
 const RANK_CHOICES = rankChoices();
+/** Sorts that need the looked-up player's finish records. */
+const PLAYER_SORTS = new Set(["gap", "group"]);
 
 type TodoItem = {
   key: string;
@@ -1062,6 +1064,16 @@ export function MapsGallery() {
       if (next !== selected) setSelected(next);
     }
   }, [jumpClass, selected]);
+
+  // Drop player-only sorts / finished filter when no player is loaded.
+  useEffect(() => {
+    if (player) return;
+    if (PLAYER_SORTS.has(mapSort)) {
+      setMapSort("name");
+      setMapSortDir("asc");
+    }
+    if (finishedFilter) setFinishedFilter(null);
+  }, [player, mapSort, finishedFilter]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
@@ -2080,6 +2092,7 @@ export function MapsGallery() {
               value={`${mapSort}:${mapSortDir}`}
               onChange={(e) => {
                 const [key, dir] = e.target.value.split(":") as [MapSort, "asc" | "desc"];
+                if (!player && PLAYER_SORTS.has(key)) return;
                 setMapSort(key);
                 setMapSortDir(dir);
               }}
@@ -2089,10 +2102,14 @@ export function MapsGallery() {
               <option value="name:desc">Name Z–A</option>
               <option value="completions:desc">Completions high→low</option>
               <option value="completions:asc">Completions low→high</option>
-              <option value="gap:asc">Time gap low→high</option>
-              <option value="gap:desc">Time gap high→low</option>
-              <option value="group:desc">Group G5→WR</option>
-              <option value="group:asc">Group WR→G5</option>
+              {player && (
+                <>
+                  <option value="gap:asc">Time gap low→high</option>
+                  <option value="gap:desc">Time gap high→low</option>
+                  <option value="group:desc">Group G5→WR</option>
+                  <option value="group:asc">Group WR→G5</option>
+                </>
+              )}
               <option value="tier:asc">Tier low→high</option>
               <option value="tier:desc">Tier high→low</option>
               <option value="rating:asc">Rating low→high</option>
