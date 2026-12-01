@@ -275,12 +275,26 @@ function groupCuts(raw) {
     var id = wholeNumber(row && row.id, 1, 10000000);
     var rank = wholeNumber(row && row.rank, 1, 10000000);
     if (!id || !rank) continue;
-    var key = id + ":" + rank;
+    var zoneType = row && (row.type === "course" || row.type === "bonus") ? row.type : "map";
+    var zoneIndex = zoneType === "map" ? null : wholeNumber(row.index, 1, 100);
+    if (zoneType !== "map" && zoneIndex == null) continue;
+    var key = zoneType + ":" + id + ":" + (zoneIndex == null ? "0" : zoneIndex) + ":" + rank;
     if (seen[key]) continue;
     seen[key] = true;
-    cuts.push({ id: id, rank: rank });
+    cuts.push({ id: id, rank: rank, type: zoneType, index: zoneIndex });
   }
   return { class: jumpClass, cuts: cuts };
+}
+
+function groupCutoffUrl(jumpClass, cut) {
+  var offset = cut.rank - 1;
+  if (cut.type === "course" && cut.index != null) {
+    return PLAZA + "maps/" + cut.id + "/null/course/" + jumpClass + "/" + cut.index + "/records/" + offset + "/6";
+  }
+  if (cut.type === "bonus" && cut.index != null) {
+    return PLAZA + "maps/" + cut.id + "/null/bonus/" + jumpClass + "/" + cut.index + "/records/" + offset + "/6";
+  }
+  return PLAZA + "maps/" + cut.id + "/null/records/" + jumpClass + "/" + offset + "/6";
 }
 
 async function groupTimes(fetchImpl, raw, origin) {
@@ -291,11 +305,7 @@ async function groupTimes(fetchImpl, raw, origin) {
   async function next() {
     while (index < parsed.cuts.length) {
       var cut = parsed.cuts[index++];
-      var data = await readJson(
-        fetchImpl,
-        PLAZA + "maps/" + cut.id + "/null/records/" + parsed.class + "/" + (cut.rank - 1) + "/6",
-        100000
-      );
+      var data = await readJson(fetchImpl, groupCutoffUrl(parsed.class, cut), 100000);
       if (!Array.isArray(data)) continue;
       var duration = null;
       for (var i = 0; i < data.length; i++) {
@@ -305,7 +315,12 @@ async function groupTimes(fetchImpl, raw, origin) {
         break;
       }
       if (duration == null) continue;
-      times.push({ id: cut.id, rank: cut.rank, duration: duration });
+      var entry = { id: cut.id, rank: cut.rank, duration: duration };
+      if (cut.type === "course" || cut.type === "bonus") {
+        entry.type = cut.type;
+        if (cut.index != null) entry.index = cut.index;
+      }
+      times.push(entry);
     }
   }
   var workers = [];

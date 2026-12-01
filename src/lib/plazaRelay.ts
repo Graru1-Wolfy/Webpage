@@ -162,8 +162,19 @@ export async function fetchRelayPlayerRecords(playerId: number | string): Promis
   return postRelay<RelayPlayerRecords>("/player-records", { id: Number(id) });
 }
 
-export type GroupTimeCut = { id: number; rank: number };
-export type GroupTimeRow = { id: number; rank: number; duration: number };
+export type GroupTimeCut = {
+  id: number;
+  rank: number;
+  type?: "map" | "course" | "bonus";
+  index?: number | null;
+};
+export type GroupTimeRow = {
+  id: number;
+  rank: number;
+  duration: number;
+  type?: "map" | "course" | "bonus";
+  index?: number | null;
+};
 
 /** Fetch Plaza cutoff durations for G-group climbs (max 40 cuts). */
 export async function fetchRelayGroupTimes(
@@ -173,10 +184,27 @@ export async function fetchRelayGroupTimes(
   if ((jumpClass !== "soldier" && jumpClass !== "demoman") || !cuts.length) return [];
   const data = await postRelay<{ times?: GroupTimeRow[] }>(
     "/group-times",
-    { class: jumpClass, cuts: cuts.slice(0, 12) },
+    {
+      class: jumpClass,
+      cuts: cuts.slice(0, 12).map((c) => ({
+        id: c.id,
+        rank: c.rank,
+        type: c.type === "course" || c.type === "bonus" ? c.type : "map",
+        index: c.type === "course" || c.type === "bonus" ? c.index ?? null : null,
+      })),
+    },
     45000,
   );
   return Array.isArray(data.times) ? data.times : [];
+}
+
+export function groupTimeCacheKey(
+  jumpClass: "soldier" | "demoman",
+  cut: { id: number; rank: number; type?: string | null; index?: number | null },
+): string {
+  const type = cut.type === "course" || cut.type === "bonus" ? cut.type : "map";
+  const index = type === "map" ? 0 : Math.floor(Number(cut.index) || 0);
+  return `${jumpClass}:${type}:${cut.id}:${index}:${cut.rank}`;
 }
 
 export type AcademyLiveStatus = {

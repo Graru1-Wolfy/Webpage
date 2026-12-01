@@ -180,6 +180,30 @@ assert("group time is the cutoff rank only", timed.status === 200 && JSON.string
 }));
 assert("group time drops names", JSON.stringify(times).indexOf("hidden") === -1 && JSON.stringify(times).indexOf("other") === -1);
 
+var zoneTimed = await handleRequest(
+  request("POST", "https://relay.example/group-times", "https://graru1-wolfy.github.io", JSON.stringify({
+    class: "demoman",
+    cuts: [{ id: 9, rank: 4, type: "course", index: 2 }, { id: 9, rank: 8, type: "bonus", index: 1 }]
+  })),
+  function (url) {
+    var target = String(url);
+    if (target === "https://api.tempusplaza.com/maps/9/null/course/demoman/2/records/3/6") {
+      return jsonResponse([{ rank: 4, duration: 12.25 }]);
+    }
+    if (target === "https://api.tempusplaza.com/maps/9/null/bonus/demoman/1/records/7/6") {
+      return jsonResponse([{ rank: 8, duration: 33.5 }]);
+    }
+    throw new Error("unexpected " + target);
+  }
+);
+var zoneTimes = await zoneTimed.json();
+assert("group time supports course and bonus cutoffs", zoneTimed.status === 200 && JSON.stringify(zoneTimes) === JSON.stringify({
+  times: [
+    { id: 9, rank: 4, duration: 12.25, type: "course", index: 2 },
+    { id: 9, rank: 8, duration: 33.5, type: "bonus", index: 1 }
+  ]
+}));
+
 var badGroup = await handleRequest(
   request("POST", "https://relay.example/group-times", "https://graru1-wolfy.github.io", JSON.stringify({ class: "both", cuts: [] })),
   function () { throw new Error("should not fetch"); }

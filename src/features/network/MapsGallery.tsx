@@ -12,6 +12,7 @@ import {
   fetchRelayGroupTimes,
   fetchRelayMaps,
   fetchRelayPlayerRecords,
+  groupTimeCacheKey,
   type RelayMap,
   type RelayZone,
 } from "../../lib/plazaRelay";
@@ -80,6 +81,13 @@ type MapRow = CatalogMap & {
   zoneType?: ZoneType;
   /** Zone index (1-based) for course/bonus rows; null for map rows. */
   zoneIndex?: number | null;
+  /**
+   * Shared zone identity without class suffix (e.g. "course:12:1").
+   * Class-scoped gallery cards use this for finish / cutoff lookups.
+   */
+  zoneBaseKey?: string;
+  /** When set, gallery card shows only this class (course/bonus split cards). */
+  viewClass?: JumpClass;
 };
 
 type PlayerHit = { id: number; name: string };
@@ -406,6 +414,7 @@ export function MapsGallery() {
           return {
             name: zone.name,
             cardKey,
+            zoneBaseKey: cardKey,
             zoneType: zone.type,
             zoneIndex: zone.index,
             id: zone.map_id,
@@ -633,18 +642,36 @@ export function MapsGallery() {
     return out;
   }, [finishesByMap, jumpClass]);
 
-  /** Current display set: maps, courseRows, or bonusRows depending on zoneKind. */
+  /** Split each course/bonus into Soldier + Demoman cards that match `.map-card-class`. */
+  function splitZoneClassCards(rows: MapRow[]): MapRow[] {
+    const out: MapRow[] = [];
+    for (const row of rows) {
+      const baseKey = row.zoneBaseKey ?? row.cardKey;
+      for (const viewClass of ["soldier", "demoman"] as const) {
+        out.push({
+          ...row,
+          cardKey: `${baseKey}:${viewClass}`,
+          zoneBaseKey: baseKey,
+          viewClass,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Current display set: maps, or class-scoped course/bonus cards. */
   const displayItems = useMemo((): MapRow[] => {
-    if (zoneKind === "course") return courseRows;
-    if (zoneKind === "bonus") return bonusRows;
+    if (zoneKind === "course") return splitZoneClassCards(courseRows);
+    if (zoneKind === "bonus") return splitZoneClassCards(bonusRows);
     return maps;
   }, [zoneKind, maps, courseRows, bonusRows]);
 
-  /** Active-class finish keyed by cardKey across all zone types. */
+  /** Finish keyed by display cardKey (class-scoped for zones). */
   const finishByCard = useMemo(() => {
     const out: Record<string, PlazaRecord> = Object.create(null);
     for (const row of displayItems) {
-      const key = zoneFinishKey(row.name, row.zoneType ?? "map", row.zoneIndex, jumpClass);
+      const cls = row.viewClass ?? jumpClass;
+      const key = zoneFinishKey(row.name, row.zoneType ?? "map", row.zoneIndex, cls);
       const rec = finishesByKey[key];
       if (rec) out[row.cardKey] = rec;
     }
@@ -668,7 +695,12 @@ export function MapsGallery() {
     const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
     const rank = cutoffRank(info, cls, step.group);
     if (!info || typeof info.id !== "number" || rank == null) return null;
-    const key = `${cls}:${info.id}:${rank}`;
+    const key = groupTimeCacheKey(cls, {
+      id: info.id,
+      rank,
+      type: ztype,
+      index: ztype === "map" ? null : row.index ?? null,
+    });
     const cutoff = groupTimeCache[key];
     if (typeof cutoff !== "number") return null;
     const left = row.duration - cutoff;
@@ -792,10 +824,15 @@ export function MapsGallery() {
             : "";
       if (!nameMatch && !authorMatch && !(zoneLabel && zoneLabel.includes(q))) return false;
     }
-    if (!matchesTriValue(m.solTier, solTiers)) return false;
-    if (!matchesTriValue(m.demTier, demTiers)) return false;
-    if (!matchesTriValue(m.solRating, solRatings)) return false;
-    if (!matchesTriValue(m.demRating, demRatings)) return false;
+    const view = m.viewClass;
+    if (!view || view === "soldier") {
+      if (!matchesTriValue(m.solTier, solTiers)) return false;
+      if (!matchesTriValue(m.solRating, solRatings)) return false;
+    }
+    if (!view || view === "demoman") {
+      if (!matchesTriValue(m.demTier, demTiers)) return false;
+      if (!matchesTriValue(m.demRating, demRatings)) return false;
+    }
     if (!matchesIntendedClass(m.intendedClass, intendedSol, intendedDem)) return false;
     if (player && finishedFilter) {
       const done = !!finishByCard[m.cardKey];
@@ -812,15 +849,26 @@ export function MapsGallery() {
   const filtered = useMemo(() => {
     const list = displayItems.filter((m) => matchesBaseFilters(m, true));
     const dirMul = mapSortDir === "asc" ? 1 : -1;
-    const completionsOf = (m: MapRow) =>
-      (typeof m.solCompletions === "number" ? m.solCompletions : 0) +
-      (typeof m.demCompletions === "number" ? m.demCompletions : 0);
+    const completionsOf = (m: MapRow) => {
+      if (m.viewClass === "soldier") {
+        return typeof m.solCompletions === "number" ? m.solCompletions : 0;
+      }
+      if (m.viewClass === "demoman") {
+        return typeof m.demCompletions === "number" ? m.demCompletions : 0;
+      }
+      return (
+        (typeof m.solCompletions === "number" ? m.solCompletions : 0) +
+        (typeof m.demCompletions === "number" ? m.demCompletions : 0)
+      );
+    };
     const tierOf = (m: MapRow) => {
-      const t = jumpClass === "demoman" ? m.demTier : m.solTier;
+      const cls = m.viewClass ?? jumpClass;
+      const t = cls === "demoman" ? m.demTier : m.solTier;
       return typeof t === "number" && t > 0 ? t : 99;
     };
     const ratingOf = (m: MapRow) => {
-      const r = jumpClass === "demoman" ? m.demRating : m.solRating;
+      const cls = m.viewClass ?? jumpClass;
+      const r = cls === "demoman" ? m.demRating : m.solRating;
       return typeof r === "number" && r > 0 ? r : 99;
     };
     const dateOf = (m: MapRow) =>
@@ -1014,14 +1062,49 @@ export function MapsGallery() {
     if (recordsState !== "ready" || !records?.length) return;
     const recordRows = records;
     let cancelled = false;
-    type Cut = { id: number; rank: number; key: string; gain: number; cls: JumpClass };
+    type Cut = {
+      id: number;
+      rank: number;
+      key: string;
+      gain: number;
+      cls: JumpClass;
+      type: ZoneType;
+      index: number | null;
+    };
     const PAGE_BATCH = 10;
     const mirror: Record<string, number | false> = { ...groupTimeCache };
     const ownedFlights: string[] = [];
 
     function collectCuts(): Cut[] {
-      // Build a set of visible cardKeys for fast membership checks (handles zones too).
-      const preferredCardKeys = new Set(pageItems.map((m) => m.cardKey));
+      // Prefer zone base keys (without class suffix) so both class cards share cutoffs.
+      const preferredCardKeys = new Set(pageItems.map((m) => m.zoneBaseKey ?? m.cardKey));
+      if (selected) {
+        const open =
+          maps.find((m) => m.cardKey === selected) ??
+          courseRows.find(
+            (m) =>
+              m.cardKey === selected ||
+              `${m.cardKey}:soldier` === selected ||
+              `${m.cardKey}:demoman` === selected,
+          ) ??
+          bonusRows.find(
+            (m) =>
+              m.cardKey === selected ||
+              `${m.cardKey}:soldier` === selected ||
+              `${m.cardKey}:demoman` === selected,
+          ) ??
+          null;
+        if (open) {
+          preferredCardKeys.add(open.zoneBaseKey ?? open.cardKey);
+          const parentName = open.name;
+          for (const z of courseRows) {
+            if (z.name === parentName) preferredCardKeys.add(z.cardKey);
+          }
+          for (const z of bonusRows) {
+            if (z.name === parentName) preferredCardKeys.add(z.cardKey);
+          }
+        }
+      }
       const out: Cut[] = [];
       const seen: Record<string, true> = Object.create(null);
       for (const row of recordRows) {
@@ -1047,11 +1130,21 @@ export function MapsGallery() {
         if (!step || typeof row.duration !== "number") continue;
         const rank = cutoffRank(info, cls, step.group);
         if (!info || typeof info.id !== "number" || rank == null) continue;
-        const key = `${cls}:${info.id}:${rank}`;
+        const zoneIndex = ztype === "map" ? null : Math.floor(Number(row.index) || 0) || null;
+        if (ztype !== "map" && zoneIndex == null) continue;
+        const key = groupTimeCacheKey(cls, { id: info.id, rank, type: ztype, index: zoneIndex });
         if (seen[key] || key in mirror || groupTimeFlight.current[key]) continue;
         seen[key] = true;
         const gain = groupPointGain(row);
-        out.push({ id: info.id, rank, key, gain: gain ? gain.gain : 0, cls });
+        out.push({
+          id: info.id,
+          rank,
+          key,
+          gain: gain ? gain.gain : 0,
+          cls,
+          type: ztype,
+          index: zoneIndex,
+        });
       }
       out.sort((a, b) => b.gain - a.gain);
       return out;
@@ -1073,10 +1166,10 @@ export function MapsGallery() {
         const results = await Promise.all(
           (["soldier", "demoman"] as const).map(async (cls) => {
             const list = byClass[cls];
-            if (!list.length) return [] as { id: number; rank: number; duration: number }[];
+            if (!list.length) return [] as Awaited<ReturnType<typeof fetchRelayGroupTimes>>;
             return fetchRelayGroupTimes(
               cls,
-              list.map((c) => ({ id: c.id, rank: c.rank })),
+              list.map((c) => ({ id: c.id, rank: c.rank, type: c.type, index: c.index })),
             );
           }),
         );
@@ -1084,7 +1177,7 @@ export function MapsGallery() {
         for (let i = 0; i < results.length; i++) {
           const cls = i === 0 ? "soldier" : "demoman";
           for (const row of results[i]) {
-            const key = `${cls}:${row.id}:${row.rank}`;
+            const key = groupTimeCacheKey(cls, row);
             mirror[key] = row.duration;
             found[key] = true;
           }
@@ -1119,9 +1212,9 @@ export function MapsGallery() {
       cancelled = true;
       clearOwnedFlights();
     };
-    // Pump chains batches itself; restart only when the visible page / finishes change.
+    // Pump chains batches itself; restart only when the visible page / finishes / modal change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageItems, records, recordsState, plazaByName, finishesByMap]);
+  }, [pageItems, records, recordsState, plazaByName, finishesByMap, selected, courseRows, bonusRows, maps]);
 
   function clearFilters() {
     setQuery("");
@@ -1140,13 +1233,14 @@ export function MapsGallery() {
     const out: Record<string, number> = Object.create(null);
     if (!recommendOn) return out;
     for (const map of displayItems) {
+      const cls = map.viewClass ?? jumpClass;
       const finished = finishByCard[map.cardKey];
       if (finished) {
         const gain = groupPointGain(finished);
         if (gain && gain.gain > 0) out[map.cardKey] = gain.gain;
         continue;
       }
-      const pts = estimateMapPoints(map, jumpClass, records, map.zoneType ?? "map");
+      const pts = estimateMapPoints(map, cls, records, map.zoneType ?? "map");
       if (typeof pts === "number" && pts > 0) out[map.cardKey] = pts;
     }
     // Map-type improvements (always map view; cardKey === map name for map rows).
@@ -1178,12 +1272,13 @@ export function MapsGallery() {
     points: number | null | undefined,
     zoneType: ZoneType,
     zoneIndex?: number | null,
+    todoClass: JumpClass = jumpClass,
   ) {
-    if (todoList.some((t) => t.key === key && t.jumpClass === jumpClass)) return;
+    if (todoList.some((t) => t.key === key && t.jumpClass === todoClass)) return;
     const pts = typeof points === "number" && points > 0 ? points : 0;
     setTodoList((prev) => [
       ...prev,
-      { key, name, points: pts, jumpClass, zoneType, zoneIndex: zoneIndex ?? null },
+      { key, name, points: pts, jumpClass: todoClass, zoneType, zoneIndex: zoneIndex ?? null },
     ]);
   }
 
@@ -1236,7 +1331,14 @@ export function MapsGallery() {
     const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
     const rank = cutoffRank(info, cls, step.group);
     const key =
-      info && typeof info.id === "number" && rank != null ? `${cls}:${info.id}:${rank}` : null;
+      info && typeof info.id === "number" && rank != null
+        ? groupTimeCacheKey(cls, {
+            id: info.id,
+            rank,
+            type: ztype,
+            index: ztype === "map" ? null : row.index ?? null,
+          })
+        : null;
     if (key && !(key in groupTimeCache) && !(key in groupTimeFlight.current)) {
       return `${group} · …→${step.group}`;
     }
@@ -1248,8 +1350,18 @@ export function MapsGallery() {
   const selectedRow =
     selected != null
       ? (maps.find((m) => m.cardKey === selected) ??
-          courseRows.find((m) => m.cardKey === selected) ??
-          bonusRows.find((m) => m.cardKey === selected) ??
+          courseRows.find(
+            (m) =>
+              m.cardKey === selected ||
+              `${m.cardKey}:soldier` === selected ||
+              `${m.cardKey}:demoman` === selected,
+          ) ??
+          bonusRows.find(
+            (m) =>
+              m.cardKey === selected ||
+              `${m.cardKey}:soldier` === selected ||
+              `${m.cardKey}:demoman` === selected,
+          ) ??
           null)
       : null;
 
@@ -1279,6 +1391,8 @@ export function MapsGallery() {
       demTier: z.demTier,
       solRating: z.solRating,
       demRating: z.demRating,
+      solCompletions: z.solCompletions,
+      demCompletions: z.demCompletions,
       solFinish:
         classClimbLabel(
           finishesByKey[zoneFinishKey(z.name, z.zoneType, z.zoneIndex, "soldier")],
@@ -1757,6 +1871,7 @@ export function MapsGallery() {
             ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
             : undefined;
           const isZone = m.zoneType === "course" || m.zoneType === "bonus";
+          const viewClass = m.viewClass;
           // For map cards: use finishesByMap (both sol/dem); for zone cards: use finishesByKey.
           const solFinish = isZone
             ? finishesByKey[zoneFinishKey(m.name, m.zoneType, m.zoneIndex, "soldier")]
@@ -1766,6 +1881,12 @@ export function MapsGallery() {
             : finishesByMap[m.name]?.demoman;
           const solClimb = classClimbLabel(solFinish);
           const demClimb = classClimbLabel(demFinish);
+          const activeFinish = viewClass === "demoman" ? demFinish : viewClass === "soldier" ? solFinish : null;
+          const activeClimb = viewClass === "demoman" ? demClimb : viewClass === "soldier" ? solClimb : "";
+          const activeTier = viewClass === "demoman" ? m.demTier : m.solTier;
+          const activeRating = viewClass === "demoman" ? m.demRating : m.solRating;
+          const activeCompletions = viewClass === "demoman" ? m.demCompletions : m.solCompletions;
+          const todoClass = viewClass ?? jumpClass;
           const intended = intendedFromPlaza(m.intendedClass);
           const todoPts = suggestPointsByCard[m.cardKey];
           const todoPtsLabel =
@@ -1799,32 +1920,70 @@ export function MapsGallery() {
                 </span>
 
                 <span className="map-card-stack">
-                  <span className="map-card-class-labels">
-                    <span>Soldier</span>
-                    <span>Demoman</span>
-                  </span>
-                  <span className="map-card-classes">
-                    <span className={`map-card-class sol${solFinish ? " is-finished" : ""}`}>
-                      <span className="map-card-pills">
-                        <span className={`tier-badge tier-${m.solTier ?? 0}`}>T{m.solTier ?? "—"}</span>
-                        <span className={`rating-badge rating-${m.solRating ?? 0}`}>R{m.solRating ?? "—"}</span>
-                      </span>
-                      <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
-                      <span className={`map-card-finish-badge${solClimb ? "" : " is-empty"}`} title="Soldier finish">
-                        {solClimb || "\u00a0"}
+                  {viewClass ? (
+                    <span className="map-card-classes map-card-classes-single">
+                      <span
+                        className={`map-card-class ${viewClass === "demoman" ? "demo" : "sol"}${
+                          activeFinish ? " is-finished" : ""
+                        }`}
+                      >
+                        <span className="map-card-pills">
+                          <span className={`tier-badge tier-${activeTier ?? 0}`}>T{activeTier ?? "—"}</span>
+                          <span className={`rating-badge rating-${activeRating ?? 0}`}>
+                            R{activeRating ?? "—"}
+                          </span>
+                        </span>
+                        <span className="map-card-completions">
+                          {fmtCount(activeCompletions)} completions
+                        </span>
+                        <span
+                          className={`map-card-finish-badge${activeClimb ? "" : " is-empty"}`}
+                          title={`${viewClass === "demoman" ? "Demoman" : "Soldier"} finish`}
+                        >
+                          {activeClimb || "\u00a0"}
+                        </span>
                       </span>
                     </span>
-                    <span className={`map-card-class demo${demFinish ? " is-finished" : ""}`}>
-                      <span className="map-card-pills">
-                        <span className={`tier-badge tier-${m.demTier ?? 0}`}>T{m.demTier ?? "—"}</span>
-                        <span className={`rating-badge rating-${m.demRating ?? 0}`}>R{m.demRating ?? "—"}</span>
+                  ) : (
+                    <>
+                      <span className="map-card-class-labels">
+                        <span>Soldier</span>
+                        <span>Demoman</span>
                       </span>
-                      <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
-                      <span className={`map-card-finish-badge${demClimb ? "" : " is-empty"}`} title="Demoman finish">
-                        {demClimb || "\u00a0"}
+                      <span className="map-card-classes">
+                        <span className={`map-card-class sol${solFinish ? " is-finished" : ""}`}>
+                          <span className="map-card-pills">
+                            <span className={`tier-badge tier-${m.solTier ?? 0}`}>T{m.solTier ?? "—"}</span>
+                            <span className={`rating-badge rating-${m.solRating ?? 0}`}>
+                              R{m.solRating ?? "—"}
+                            </span>
+                          </span>
+                          <span className="map-card-completions">{fmtCount(m.solCompletions)}</span>
+                          <span
+                            className={`map-card-finish-badge${solClimb ? "" : " is-empty"}`}
+                            title="Soldier finish"
+                          >
+                            {solClimb || "\u00a0"}
+                          </span>
+                        </span>
+                        <span className={`map-card-class demo${demFinish ? " is-finished" : ""}`}>
+                          <span className="map-card-pills">
+                            <span className={`tier-badge tier-${m.demTier ?? 0}`}>T{m.demTier ?? "—"}</span>
+                            <span className={`rating-badge rating-${m.demRating ?? 0}`}>
+                              R{m.demRating ?? "—"}
+                            </span>
+                          </span>
+                          <span className="map-card-completions">{fmtCount(m.demCompletions)}</span>
+                          <span
+                            className={`map-card-finish-badge${demClimb ? "" : " is-empty"}`}
+                            title="Demoman finish"
+                          >
+                            {demClimb || "\u00a0"}
+                          </span>
+                        </span>
                       </span>
-                    </span>
-                  </span>
+                    </>
+                  )}
 
                   {/* Only show course/bonus counts for map-type cards. */}
                   {!isZone && (
@@ -1857,13 +2016,13 @@ export function MapsGallery() {
                   {recommendOn && (
                     <span className="map-card-finish-row">
                       <span className="map-card-todo-row">
-                        {todoList.some((t) => t.key === m.cardKey && t.jumpClass === jumpClass) ? (
+                        {todoList.some((t) => t.key === m.cardKey && t.jumpClass === todoClass) ? (
                           <button
                             type="button"
                             className="btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              removeTodo(m.cardKey);
+                              removeTodo(m.cardKey, todoClass);
                             }}
                           >
                             Remove
@@ -1874,7 +2033,14 @@ export function MapsGallery() {
                             className="btn btn-cta"
                             onClick={(e) => {
                               e.stopPropagation();
-                              addTodo(m.cardKey, m.name, todoPts, m.zoneType ?? "map", m.zoneIndex);
+                              addTodo(
+                                m.cardKey,
+                                m.name,
+                                todoPts,
+                                m.zoneType ?? "map",
+                                m.zoneIndex,
+                                todoClass,
+                              );
                             }}
                           >
                             To-do{todoPtsLabel ? ` ${todoPtsLabel}` : ""}

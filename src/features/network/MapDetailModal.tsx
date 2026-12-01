@@ -11,6 +11,8 @@ export type MapDetailZoneEntry = {
   demTier?: number | null;
   solRating?: number | null;
   demRating?: number | null;
+  solCompletions?: number | null;
+  demCompletions?: number | null;
   solFinish?: string;
   demFinish?: string;
 };
@@ -146,26 +148,46 @@ export function MapDetailModal({ map, backgroundUrl, solClimb, demClimb, onClose
                     </h3>
                     <div className="map-detail-zone-list">
                       {items.map((z) => (
-                        <div key={`${z.type}:${z.index}`} className="map-detail-zone-row">
+                        <div key={`${z.type}:${z.index}`} className="map-detail-zone-block">
                           <span className="map-detail-zone-label">
                             {ztype === "course" ? `C${z.index}` : `B${z.index}`}
                           </span>
-                          <span className="map-card-pills map-detail-zone-pills">
-                            <span className="map-detail-zone-class-label text-sol">Sol</span>
-                            <span className={`tier-badge tier-${z.solTier ?? 0}`}>T{z.solTier ?? "—"}</span>
-                            <span className={`rating-badge rating-${z.solRating ?? 0}`}>R{z.solRating ?? "—"}</span>
-                            {z.solFinish && (
-                              <span className="map-card-finish-badge text-sol">{z.solFinish}</span>
-                            )}
-                          </span>
-                          <span className="map-card-pills map-detail-zone-pills">
-                            <span className="map-detail-zone-class-label text-demo">Demo</span>
-                            <span className={`tier-badge tier-${z.demTier ?? 0}`}>T{z.demTier ?? "—"}</span>
-                            <span className={`rating-badge rating-${z.demRating ?? 0}`}>R{z.demRating ?? "—"}</span>
-                            {z.demFinish && (
-                              <span className="map-card-finish-badge text-demo">{z.demFinish}</span>
-                            )}
-                          </span>
+                          <div className="map-card-classes">
+                            <div className={`map-card-class sol${z.solFinish ? " is-finished" : ""}`}>
+                              <div className="map-card-pills">
+                                <span className={`tier-badge tier-${z.solTier ?? 0}`}>T{z.solTier ?? "—"}</span>
+                                <span className={`rating-badge rating-${z.solRating ?? 0}`}>
+                                  R{z.solRating ?? "—"}
+                                </span>
+                              </div>
+                              <div className="map-card-completions">
+                                {fmtCount(z.solCompletions)} completions
+                              </div>
+                              <span
+                                className={`map-card-finish-badge${z.solFinish ? "" : " is-empty"}`}
+                                title="Soldier finish"
+                              >
+                                {z.solFinish || "\u00a0"}
+                              </span>
+                            </div>
+                            <div className={`map-card-class demo${z.demFinish ? " is-finished" : ""}`}>
+                              <div className="map-card-pills">
+                                <span className={`tier-badge tier-${z.demTier ?? 0}`}>T{z.demTier ?? "—"}</span>
+                                <span className={`rating-badge rating-${z.demRating ?? 0}`}>
+                                  R{z.demRating ?? "—"}
+                                </span>
+                              </div>
+                              <div className="map-card-completions">
+                                {fmtCount(z.demCompletions)} completions
+                              </div>
+                              <span
+                                className={`map-card-finish-badge${z.demFinish ? "" : " is-empty"}`}
+                                title="Demoman finish"
+                              >
+                                {z.demFinish || "\u00a0"}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>
