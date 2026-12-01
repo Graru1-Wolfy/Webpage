@@ -445,7 +445,8 @@ export function MapsGallery() {
             demCompletions: zone.demoman_completions ?? null,
             courses: null,
             bonuses: null,
-            dateAdded: null,
+            // Zones have no Plaza date; inherit parent map date so date-sort is meaningful.
+            dateAdded: parentMap?.dateAdded ?? null,
             authors: parentMap?.authors ?? "Unknown",
             tags: [],
           };
@@ -695,7 +696,7 @@ export function MapsGallery() {
   const recordClass = (row: PlazaRecord): JumpClass =>
     row.class === "demoman" ? "demoman" : "soldier";
 
-  const timeLeftFor = (row: PlazaRecord | undefined) => {
+  const cutoffCacheKeyFor = (row: PlazaRecord | undefined): string | null => {
     if (!row || typeof row.duration !== "number") return null;
     const step = nextGroupStep(row.placement ?? null);
     if (!step) return null;
@@ -704,16 +705,31 @@ export function MapsGallery() {
     const info = plazaInfoForRecord(row);
     const rank = cutoffRank(info, cls, step.group);
     if (!info || typeof info.id !== "number" || rank == null) return null;
-    const key = groupTimeCacheKey(cls, {
+    return groupTimeCacheKey(cls, {
       id: info.id,
       rank,
       type: ztype,
       index: ztype === "map" ? null : row.index ?? null,
     });
+  };
+
+  const timeLeftFor = (row: PlazaRecord | undefined) => {
+    const key = cutoffCacheKeyFor(row);
+    if (!key || !row || typeof row.duration !== "number") return null;
     const cutoff = groupTimeCache[key];
     if (typeof cutoff !== "number") return null;
     const left = row.duration - cutoff;
     return left > 0 ? left : null;
+  };
+
+  /** True while a G-group climb cutoff is still loading / retrying. */
+  const isCutoffPending = (row: PlazaRecord | undefined) => {
+    const key = cutoffCacheKeyFor(row);
+    if (!key) return false;
+    if (typeof groupTimeCache[key] === "number") return false;
+    const miss = groupTimeMiss.current[key];
+    if (miss && miss.tries >= 4) return false;
+    return true;
   };
 
   const improvements = useMemo((): ImprovementItem[] => {
@@ -859,16 +875,9 @@ export function MapsGallery() {
     const list = displayItems.filter((m) => matchesBaseFilters(m, true));
     const dirMul = mapSortDir === "asc" ? 1 : -1;
     const completionsOf = (m: MapRow) => {
-      if (m.viewClass === "soldier") {
-        return typeof m.solCompletions === "number" ? m.solCompletions : 0;
-      }
-      if (m.viewClass === "demoman") {
-        return typeof m.demCompletions === "number" ? m.demCompletions : 0;
-      }
-      return (
-        (typeof m.solCompletions === "number" ? m.solCompletions : 0) +
-        (typeof m.demCompletions === "number" ? m.demCompletions : 0)
-      );
+      const cls = m.viewClass ?? jumpClass;
+      const value = cls === "demoman" ? m.demCompletions : m.solCompletions;
+      return typeof value === "number" ? value : 0;
     };
     const tierOf = (m: MapRow) => {
       const cls = m.viewClass ?? jumpClass;
@@ -937,6 +946,19 @@ export function MapsGallery() {
     jumpClass,
     groupTimeCache,
   ]);
+
+  /**
+   * Time-gap sort needs climb cutoffs for every finished card in the filtered set.
+   * Other sorts (name/completions/tier/rating/date/group) use catalog or finish records only.
+   */
+  const gapSortLoading = useMemo(() => {
+    if (mapSort !== "gap" || recordsState !== "ready" || !records?.length) return false;
+    for (const card of filtered) {
+      if (isCutoffPending(finishByCard[card.cardKey])) return true;
+    }
+    return false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapSort, recordsState, records, filtered, finishByCard, groupTimeCache, plazaByName, courseRows, bonusRows]);
 
   const tagCounts = useMemo(() => {
     const base = maps.filter((m) => matchesBaseFilters(m, false));
@@ -1094,10 +1116,12 @@ export function MapsGallery() {
       type: ZoneType;
       index: number | null;
     };
-    const PAGE_BATCH = 8;
+    const PAGE_BATCH = mapSort === "gap" ? 12 : 8;
     const mirror: Record<string, number> = { ...groupTimeCache };
     const ownedFlights: string[] = [];
     const MAX_MISS_TRIES = 4;
+    // Gap sort must cover the full filtered set; otherwise only the visible page.
+    const scopeCards = mapSort === "gap" ? filtered : pageItems;
 
     function resolveOpenRow(): MapRow | null {
       if (!selected) return null;
@@ -1155,15 +1179,14 @@ export function MapsGallery() {
       const out: Cut[] = [];
       const seen: Record<string, true> = Object.create(null);
 
-      // Bind each visible card to its own class finish so sol/demo never cross.
-      for (const card of pageItems) {
-        if (card.viewClass) {
-          pushCutFromRecord(finishByCard[card.cardKey], out, seen);
-          continue;
+      // Bind each scoped card to its finish so sol/demo never cross.
+      for (const card of scopeCards) {
+        pushCutFromRecord(finishByCard[card.cardKey], out, seen);
+        if (!card.viewClass) {
+          const both = finishesByMap[card.name];
+          pushCutFromRecord(both?.soldier, out, seen);
+          pushCutFromRecord(both?.demoman, out, seen);
         }
-        const both = finishesByMap[card.name];
-        pushCutFromRecord(both?.soldier, out, seen);
-        pushCutFromRecord(both?.demoman, out, seen);
       }
 
       // Detail modal: always include parent map finishes + that map's zones.
@@ -1311,10 +1334,12 @@ export function MapsGallery() {
       cancelled = true;
       clearOwnedFlights();
     };
-    // Pump chains batches itself; restart when visible finishes / modal / class context change.
+    // Pump chains batches itself; restart when visible/filtered finishes / modal / class context change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     pageItems,
+    filtered,
+    mapSort,
     records,
     recordsState,
     plazaByName,
@@ -1342,31 +1367,87 @@ export function MapsGallery() {
     setFinishedFilter(null);
   }
 
+  function resolveSuggestPoints(
+    cardKey: string,
+    name: string,
+    zoneType: ZoneType,
+    zoneIndex: number | null | undefined,
+    cls: JumpClass,
+  ): number | null {
+    const finished =
+      zoneType === "map"
+        ? finishesByMap[name]?.[cls]
+        : finishesByKey[zoneFinishKey(name, zoneType, zoneIndex, cls)];
+    if (finished) {
+      const gain = groupPointGain(finished);
+      return gain && gain.gain > 0 ? gain.gain : null;
+    }
+    const catalogRow =
+      zoneType === "map"
+        ? maps.find((m) => m.cardKey === cardKey || m.name === name)
+        : zoneType === "course"
+          ? courseRows.find((m) => m.name === name && m.zoneIndex === zoneIndex)
+          : bonusRows.find((m) => m.name === name && m.zoneIndex === zoneIndex);
+    if (!catalogRow) return null;
+    const pts = estimateMapPoints(catalogRow, cls, records, zoneType);
+    return typeof pts === "number" && pts > 0 ? pts : null;
+  }
+
   const suggestPointsByCard = useMemo(() => {
     const out: Record<string, number> = Object.create(null);
     if (!recommendOn) return out;
     for (const map of displayItems) {
       const cls = map.viewClass ?? jumpClass;
-      const finished = finishByCard[map.cardKey];
-      if (finished) {
-        const gain = groupPointGain(finished);
-        if (gain && gain.gain > 0) out[map.cardKey] = gain.gain;
-        continue;
-      }
-      const pts = estimateMapPoints(map, cls, records, map.zoneType ?? "map");
-      if (typeof pts === "number" && pts > 0) out[map.cardKey] = pts;
+      const pts = resolveSuggestPoints(
+        map.cardKey,
+        map.name,
+        map.zoneType ?? "map",
+        map.zoneIndex,
+        cls,
+      );
+      if (pts != null) out[map.cardKey] = pts;
     }
-    // Map-type improvements (always map view; cardKey === map name for map rows).
+    // Keep to-do rows scored even when their cards are off-screen / other zone tab.
+    for (const item of todoList) {
+      if (out[item.key] != null) continue;
+      const pts = resolveSuggestPoints(
+        item.key,
+        item.name,
+        item.zoneType,
+        item.zoneIndex,
+        item.jumpClass,
+      );
+      if (pts != null) out[item.key] = pts;
+    }
     for (const item of improvements) {
       if (item.gain > 0) out[item.map.name] = item.gain;
     }
     return out;
-  }, [recommendOn, displayItems, jumpClass, records, finishByCard, improvements]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    recommendOn,
+    displayItems,
+    jumpClass,
+    records,
+    finishByCard,
+    finishesByMap,
+    finishesByKey,
+    improvements,
+    todoList,
+    maps,
+    courseRows,
+    bonusRows,
+  ]);
 
   const solTodos = todoList.filter((t) => t.jumpClass === "soldier");
   const demTodos = todoList.filter((t) => t.jumpClass === "demoman");
   const activeTodos = jumpClass === "demoman" ? demTodos : solTodos;
-  const todoPoints = activeTodos.reduce((sum, item) => sum + item.points, 0);
+  const liveTodoPoints = (item: TodoItem) => {
+    const live = suggestPointsByCard[item.key];
+    if (typeof live === "number" && live > 0) return live;
+    return item.points > 0 ? item.points : 0;
+  };
+  const todoPoints = activeTodos.reduce((sum, item) => sum + liveTodoPoints(item), 0);
   const remainingGap =
     recommendResult?.gap != null ? Math.max(0, recommendResult.gap - todoPoints) : null;
   const activeTargetLabel = (() => {
@@ -1731,7 +1812,9 @@ export function MapsGallery() {
                                     : item.zoneType === "bonus" && item.zoneIndex
                                       ? ` · B${item.zoneIndex}`
                                       : ""}
-                                  {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
+                                  {liveTodoPoints(item) > 0
+                                    ? ` · ${formatSuggestPoints(liveTodoPoints(item))} pts`
+                                    : ""}
                                 </span>
                                 <button
                                   type="button"
@@ -1973,9 +2056,16 @@ export function MapsGallery() {
       {error && <p className="error-box">{error}</p>}
       {relayNote && !error && <p className="muted">{relayNote}</p>}
       {busy && <p className="muted">Loading maps…</p>}
+      {gapSortLoading && (
+        <p className="muted" role="status">
+          Loading time gaps for all matching{" "}
+          {zoneKind === "course" ? "courses" : zoneKind === "bonus" ? "bonuses" : "maps"}…
+        </p>
+      )}
 
-      <div className="maps-card-grid">
-        {pageItems.map((m) => {
+      <div className="maps-card-grid" hidden={gapSortLoading} aria-busy={gapSortLoading}>
+        {!gapSortLoading &&
+          pageItems.map((m) => {
           const url = bg[m.name]; // parent map name for background
           const style = url
             ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
@@ -2166,19 +2256,19 @@ export function MapsGallery() {
         })}
       </div>
 
-      {hasMore && (
+      {!gapSortLoading && hasMore && (
         <div ref={loadMoreRef} className="maps-load-more muted" aria-hidden={false}>
           Loading more maps…
         </div>
       )}
-      {!hasMore && filtered.length > 0 && (
+      {!gapSortLoading && !hasMore && filtered.length > 0 && (
         <p className="muted" style={{ textAlign: "center", marginTop: "0.85rem" }}>
           Showing all {filtered.length}{" "}
           {zoneKind === "course" ? "courses" : zoneKind === "bonus" ? "bonuses" : "maps"}
         </p>
       )}
 
-      {!busy && !filtered.length && (
+      {!busy && !gapSortLoading && !filtered.length && (
         <p className="muted">No maps match these filters.</p>
       )}
 
