@@ -114,6 +114,15 @@ export function groupName(placement: number | null | undefined): string {
   return "";
 }
 
+/** Display band for a finish, including TT placement (e.g. `TT · #5`). */
+export function finishBandLabel(placement: number | null | undefined): string {
+  const value = Math.floor(Number(placement));
+  if (value === 1) return "WR";
+  if (value >= 2 && value <= 10) return `TT · #${value}`;
+  if (value >= 11 && value <= 15) return `G${value - 10}`;
+  return "";
+}
+
 export function formatSuggestPoints(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
   const rounded = Math.round(value * 100) / 100;
@@ -139,12 +148,34 @@ export function formatTimeLeft(seconds: number | null | undefined): string {
   return text.includes(":") ? text : `${text}s`;
 }
 
-export function nextGroupStep(placement: number | null | undefined) {
+export type ImproveStep = {
+  placement: number;
+  /** Band name for points/cutoff lookup: WR, TT, or G1–G4. */
+  group: string;
+  /** Short arrow label in the UI: WR, TT, G3, or #6. */
+  label: string;
+};
+
+/**
+ * Next meaningful improve target.
+ * G5→G4→…→G1→TT(#10), then TT placements toward WR (#1).
+ */
+export function nextGroupStep(placement: number | null | undefined): ImproveStep | null {
   const current = Math.floor(Number(placement));
-  const next =
-    current === 15 ? 14 : current === 14 ? 13 : current === 13 ? 12 : current === 12 ? 11 : 0;
-  if (!next) return null;
-  return { placement: next, group: groupName(next) };
+  if (!(current >= 2 && current <= 15)) return null;
+  if (current >= 12 && current <= 15) {
+    const next = current - 1;
+    const group = groupName(next);
+    return { placement: next, group, label: group };
+  }
+  if (current === 11) {
+    // G1 → bottom of Top Times.
+    return { placement: 10, group: "TT", label: "TT" };
+  }
+  // TT #10..#2 → better TT slot or WR.
+  const next = current - 1;
+  if (next === 1) return { placement: 1, group: "WR", label: "WR" };
+  return { placement: next, group: "TT", label: `#${next}` };
 }
 
 export function groupPointGain(record: PlazaRecord | null | undefined) {
@@ -156,7 +187,7 @@ export function groupPointGain(record: PlazaRecord | null | undefined) {
   if (nextPoints == null) return null;
   const gain = Math.round((nextPoints - record.points) * 100) / 100;
   if (!(gain > 0)) return null;
-  return { group: next.group, placement: next.placement, points: nextPoints, gain };
+  return { group: next.group, placement: next.placement, label: next.label, points: nextPoints, gain };
 }
 
 /** Plaza map field for the rank cutoff that defines a G-group boundary. */
@@ -165,6 +196,21 @@ export function cutoffRank(info: PlazaMapInfo | null | undefined, jumpClass: Jum
   const key = `${jumpClass === "demoman" ? "demoman_g" : "soldier_g"}${group.charAt(1)}` as keyof PlazaMapInfo;
   const value = info[key];
   return typeof value === "number" ? value : null;
+}
+
+/**
+ * Leaderboard rank whose duration is the improve cutoff.
+ * G-bands use Plaza g1–g4 ranks; TT/WR use the target placement itself.
+ */
+export function improveCutoffRank(
+  info: PlazaMapInfo | null | undefined,
+  jumpClass: JumpClass,
+  step: ImproveStep | null | undefined,
+): number | null {
+  if (!step) return null;
+  if (step.group.charAt(0) === "G") return cutoffRank(info, jumpClass, step.group);
+  const rank = Math.floor(Number(step.placement));
+  return rank >= 1 && rank <= 10 ? rank : null;
 }
 
 export type ImprovementItem = {

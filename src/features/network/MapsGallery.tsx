@@ -48,12 +48,13 @@ import {
   type PlazaMapInfo,
   type PlazaRecord,
   type ZoneType,
-  cutoffRank,
   estimateMapPoints,
+  finishBandLabel,
   formatSuggestPoints,
   formatTimeLeft,
   groupName,
   groupPointGain,
+  improveCutoffRank,
   nextGroupStep,
   normalizeZoneType,
   usualGroup,
@@ -703,7 +704,7 @@ export function MapsGallery() {
     const cls = recordClass(row);
     const ztype = normalizeZoneType(row.type);
     const info = plazaInfoForRecord(row);
-    const rank = cutoffRank(info, cls, step.group);
+    const rank = improveCutoffRank(info, cls, step);
     if (!info || typeof info.id !== "number" || rank == null) return null;
     return groupTimeCacheKey(cls, {
       id: info.id,
@@ -1194,7 +1195,7 @@ export function MapsGallery() {
       const step = nextGroupStep(row.placement ?? null);
       if (!step) return;
       const info = plazaInfoForRecord(row);
-      const rank = cutoffRank(info, cls, step.group);
+      const rank = improveCutoffRank(info, cls, step);
       if (!info || typeof info.id !== "number" || rank == null) return;
       const zoneIndex = ztype === "map" ? null : Math.floor(Number(row.index) || 0) || null;
       if (ztype !== "map" && zoneIndex == null) return;
@@ -1432,8 +1433,18 @@ export function MapsGallery() {
           ? courseRows.find((m) => m.name === name && m.zoneIndex === zoneIndex)
           : bonusRows.find((m) => m.name === name && m.zoneIndex === zoneIndex);
     if (!catalogRow) return null;
-    const pts = estimateMapPoints(catalogRow, cls, records, zoneType);
-    return typeof pts === "number" && pts > 0 ? pts : null;
+    let total = estimateMapPoints(catalogRow, cls, records, zoneType) ?? 0;
+    // First map clear also grants unfinished course boards on that map.
+    if (zoneType === "map") {
+      for (const course of courseRows) {
+        if (course.name !== name) continue;
+        const courseDone = finishesByKey[zoneFinishKey(name, "course", course.zoneIndex, cls)];
+        if (courseDone) continue;
+        const coursePts = estimateMapPoints(course, cls, records, "course");
+        if (typeof coursePts === "number" && coursePts > 0) total += coursePts;
+      }
+    }
+    return total > 0 ? Math.round(total * 100) / 100 : null;
   }
 
   const suggestPointsByCard = useMemo(() => {
@@ -1541,10 +1552,10 @@ export function MapsGallery() {
 
   function finishGroupLabel(row: PlazaRecord | undefined): string {
     if (!row) return "";
-    return row.group || groupName(row.placement ?? null) || "Done";
+    return finishBandLabel(row.placement ?? null) || row.group || groupName(row.placement ?? null) || "Done";
   }
 
-  /** Class-column climb line, e.g. `G4 · 39.99s→G3` (falls back to rating while/when gap is unavailable). */
+  /** Class-column climb line, e.g. `G4 · 39.99s→G3` or `TT · #5 · 0.40s→#4`. */
   function classClimbLabel(row: PlazaRecord | undefined): string {
     if (!row) return "";
     const group = finishGroupLabel(row);
@@ -1556,12 +1567,12 @@ export function MapsGallery() {
     const left = timeLeftFor(row);
     if (left != null) {
       const label = formatTimeLeft(left);
-      return label ? `${group} · ${label}→${step.group}` : [group, rating].filter(Boolean).join(" · ");
+      return label ? `${group} · ${label}→${step.label}` : [group, rating].filter(Boolean).join(" · ");
     }
     const cls = recordClass(row);
     const ztype = normalizeZoneType(row.type);
     const info = plazaInfoForRecord(row);
-    const rank = cutoffRank(info, cls, step.group);
+    const rank = improveCutoffRank(info, cls, step);
     const key =
       info && typeof info.id === "number" && rank != null
         ? groupTimeCacheKey(cls, {
@@ -1576,8 +1587,8 @@ export function MapsGallery() {
     const pending =
       !(key in groupTimeCache) &&
       (key in groupTimeFlight.current || !miss || miss.tries < 4);
-    if (pending) return `${group} · …→${step.group}`;
-    // Cutoff unavailable after retries — show group + rating for context.
+    if (pending) return `${group} · …→${step.label}`;
+    // Cutoff unavailable after retries — show band (+ TT placement) for context.
     return [group, rating].filter(Boolean).join(" · ");
   }
 

@@ -5,7 +5,13 @@ import {
   pickClassDifficulty,
   planMapsForNextRank,
 } from "./tempusClient";
-import { plazaPoints } from "./recommendLogic";
+import {
+  finishBandLabel,
+  groupPointGain,
+  improveCutoffRank,
+  nextGroupStep,
+  plazaPoints,
+} from "./recommendLogic";
 
 describe("Tempus tier_info shape", () => {
   it("reads numeric tier_info and rating_info", () => {
@@ -51,5 +57,39 @@ describe("Plaza points", () => {
     );
     expect(plan.totalGain).toBeGreaterThanOrEqual(6);
     expect(plan.maps.every((m) => !m.completed)).toBe(true);
+  });
+});
+
+describe("Improve steps beyond G2", () => {
+  it("labels TT with placement and climbs G1→TT→#n→WR", () => {
+    expect(finishBandLabel(7)).toBe("TT · #7");
+    expect(finishBandLabel(11)).toBe("G1");
+    expect(nextGroupStep(11)).toEqual({ placement: 10, group: "TT", label: "TT" });
+    expect(nextGroupStep(7)).toEqual({ placement: 6, group: "TT", label: "#6" });
+    expect(nextGroupStep(2)).toEqual({ placement: 1, group: "WR", label: "WR" });
+    expect(nextGroupStep(1)).toBeNull();
+  });
+
+  it("uses placement ranks for TT/WR cutoffs and g-fields for G bands", () => {
+    const info = { name: "jump_x", id: 1, soldier_g1: 42, soldier_g4: 200 };
+    expect(improveCutoffRank(info, "soldier", nextGroupStep(12))).toBe(42);
+    expect(improveCutoffRank(info, "soldier", nextGroupStep(11))).toBe(10);
+    expect(improveCutoffRank(info, "soldier", nextGroupStep(5))).toBe(4);
+    expect(improveCutoffRank(info, "soldier", nextGroupStep(2))).toBe(1);
+  });
+
+  it("scores G1→TT point gain", () => {
+    const gain = groupPointGain({
+      map: "jump_x",
+      class: "soldier",
+      type: "map",
+      tier: 3,
+      rating: 2,
+      placement: 11,
+      points: plazaPoints(3, 2, 11, "map") ?? 0,
+      duration: 20,
+    });
+    expect(gain?.label).toBe("TT");
+    expect(gain?.gain).toBeGreaterThan(0);
   });
 });
