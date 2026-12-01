@@ -314,6 +314,15 @@ async function groupTimes(fetchImpl, raw, origin) {
         duration = row.duration;
         break;
       }
+      // Window starts at rank-1; if exact rank is missing, use the first timed row.
+      if (duration == null) {
+        for (var j = 0; j < data.length; j++) {
+          var fallback = data[j];
+          if (!fallback || typeof fallback.duration !== "number" || !isFinite(fallback.duration)) continue;
+          duration = fallback.duration;
+          break;
+        }
+      }
       if (duration == null) continue;
       var entry = { id: cut.id, rank: cut.rank, duration: duration };
       if (cut.type === "course" || cut.type === "bonus") {

@@ -368,6 +368,8 @@ export function MapsGallery() {
   const [recommendDetail, setRecommendDetail] = useState("");
   /** Successful cutoff durations only. Misses live in groupTimeMiss so they can retry. */
   const [groupTimeCache, setGroupTimeCache] = useState<Record<string, number>>({});
+  const groupTimeCacheRef = useRef(groupTimeCache);
+  groupTimeCacheRef.current = groupTimeCache;
   const groupTimeFlight = useRef<Record<string, true>>({});
   const groupTimeMiss = useRef<Record<string, { tries: number; nextAt: number }>>({});
 
@@ -722,7 +724,7 @@ export function MapsGallery() {
     const cutoff = groupTimeCache[key];
     if (typeof cutoff !== "number") return null;
     const left = row.duration - cutoff;
-    return left > 0 ? left : null;
+    return Number.isFinite(left) ? left : null;
   };
 
   /** True while a G-group climb cutoff is still loading / retrying. */
@@ -947,7 +949,9 @@ export function MapsGallery() {
     mapSort,
     mapSortDir,
     jumpClass,
-    groupTimeCache,
+    // Only gap-sort order depends on cutoffs; other sorts must not rebuild on every cache hit
+    // (that was cancelling in-flight G1/TT cutoff fetches).
+    mapSort === "gap" ? groupTimeCache : null,
   ]);
 
   /**
@@ -1159,6 +1163,12 @@ export function MapsGallery() {
     groupTimeMiss.current = Object.create(null);
   }, [zoneKind, jumpClass]);
 
+  // Stable scope identity so cutoff writes don't restart the pump (and cancel G1/TT fetches).
+  const cutoffScopeKey = useMemo(() => {
+    const scope = mapSort === "gap" ? filtered : pageItems;
+    return `${mapSort}|${scope.map((m) => m.cardKey).join(",")}`;
+  }, [mapSort, filtered, pageItems]);
+
   // Lazy-fetch Plaza group cutoffs for visible finishes; pump until the page is covered.
   useEffect(() => {
     if (recordsState !== "ready" || !records?.length) return;
@@ -1171,9 +1181,10 @@ export function MapsGallery() {
       cls: JumpClass;
       type: ZoneType;
       index: number | null;
+      /** Lower = closer to WR / TT; fetch these before deep G5 gains. */
+      nearTop: number;
     };
     const PAGE_BATCH = mapSort === "gap" ? 12 : 8;
-    const mirror: Record<string, number> = { ...groupTimeCache };
     const ownedFlights: string[] = [];
     const MAX_MISS_TRIES = 4;
     // Gap sort must cover the full filtered set; otherwise only the visible page.
@@ -1212,7 +1223,7 @@ export function MapsGallery() {
       const zoneIndex = ztype === "map" ? null : Math.floor(Number(row.index) || 0) || null;
       if (ztype !== "map" && zoneIndex == null) return;
       const key = groupTimeCacheKey(cls, { id: info.id, rank, type: ztype, index: zoneIndex });
-      if (seen[key] || key in mirror || groupTimeFlight.current[key]) return;
+      if (seen[key] || key in groupTimeCacheRef.current || groupTimeFlight.current[key]) return;
       const miss = groupTimeMiss.current[key];
       if (miss) {
         if (miss.tries >= MAX_MISS_TRIES) return;
@@ -1220,6 +1231,7 @@ export function MapsGallery() {
       }
       seen[key] = true;
       const gain = groupPointGain(row);
+      const placement = Math.floor(Number(row.placement)) || 99;
       out.push({
         id: info.id,
         rank,
@@ -1228,6 +1240,8 @@ export function MapsGallery() {
         cls,
         type: ztype,
         index: zoneIndex,
+        // G1 (11) and TT (2–10) before deep G-band climbs so …→TT is not starved.
+        nearTop: placement <= 11 ? 0 : 1,
       });
     }
 
@@ -1280,7 +1294,7 @@ export function MapsGallery() {
         }
       }
 
-      out.sort((a, b) => b.gain - a.gain);
+      out.sort((a, b) => a.nearTop - b.nearTop || b.gain - a.gain);
       return out;
     }
 
@@ -1292,7 +1306,7 @@ export function MapsGallery() {
     function markMisses(cuts: Cut[], found: Record<string, true>) {
       const now = Date.now();
       for (const cut of cuts) {
-        if (found[cut.key] || cut.key in mirror) {
+        if (found[cut.key] || cut.key in groupTimeCacheRef.current) {
           delete groupTimeMiss.current[cut.key];
           continue;
         }
@@ -1325,6 +1339,7 @@ export function MapsGallery() {
         );
         if (cancelled) return;
         const found: Record<string, true> = Object.create(null);
+        const hits: Record<string, number> = Object.create(null);
         for (let i = 0; i < results.length; i++) {
           const cls = i === 0 ? "soldier" : "demoman";
           const requested = byClass[cls];
@@ -1339,7 +1354,16 @@ export function MapsGallery() {
                   cut.rank === row.rank &&
                   cut.type === (row.type === "course" || row.type === "bonus" ? row.type : cut.type) &&
                   (cut.type === "map" || cut.index === (row.index ?? cut.index)),
-              ) ?? null;
+              ) ??
+              // Fallback: same board id when the window returned a neighboring rank.
+              requested.find(
+                (cut) =>
+                  cut.id === row.id &&
+                  cut.type === (row.type === "course" || row.type === "bonus" ? row.type : cut.type) &&
+                  (cut.type === "map" || cut.index === (row.index ?? cut.index)) &&
+                  !(cut.key in found),
+              ) ??
+              null;
             const key = match
               ? match.key
               : groupTimeCacheKey(cls, {
@@ -1348,20 +1372,24 @@ export function MapsGallery() {
                   type: row.type,
                   index: row.index,
                 });
-            mirror[key] = row.duration;
+            hits[key] = row.duration;
             found[key] = true;
             delete groupTimeMiss.current[key];
           }
         }
         markMisses(cuts, found);
         clearOwnedFlights();
-        setGroupTimeCache({ ...mirror });
+        if (Object.keys(hits).length) {
+          setGroupTimeCache((prev) => ({ ...prev, ...hits }));
+        } else {
+          // Touch state so pending labels can fall through after misses.
+          setGroupTimeCache((prev) => ({ ...prev }));
+        }
       } catch {
         if (cancelled) return;
         markMisses(cuts, Object.create(null));
         clearOwnedFlights();
-        // Keep prior successes; misses retry via groupTimeMiss.
-        setGroupTimeCache({ ...mirror });
+        setGroupTimeCache((prev) => ({ ...prev }));
       }
     }
 
@@ -1390,11 +1418,10 @@ export function MapsGallery() {
       cancelled = true;
       clearOwnedFlights();
     };
-    // Pump chains batches itself; restart when visible/filtered finishes / modal / class context change.
+    // Pump chains batches itself. Scope key is stable across cutoff cache writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    pageItems,
-    filtered,
+    cutoffScopeKey,
     mapSort,
     records,
     recordsState,
@@ -1578,6 +1605,7 @@ export function MapsGallery() {
     if (!step) return [group, rating].filter(Boolean).join(" · ");
     const left = timeLeftFor(row);
     if (left != null) {
+      if (left <= 0) return `${group} · ≤${step.label}`;
       const label = formatTimeLeft(left);
       return label ? `${group} · ${label}→${step.label}` : [group, rating].filter(Boolean).join(" · ");
     }
