@@ -111,6 +111,8 @@ const PAGE_SIZE = 24;
 const RANK_CHOICES = rankChoices();
 /** Sorts that need the looked-up player's finish records. */
 const PLAYER_SORTS = new Set(["gap", "group"]);
+/** Sorts that need Points mode (player + To-do scoring). */
+const TODO_SORTS = new Set(["todo"]);
 
 type TodoItem = {
   key: string;
@@ -346,6 +348,8 @@ export function MapsGallery() {
   const [recommendOn, setRecommendOn] = useState(false);
   /** null = show finished with the rest; include = finished only; exclude = hide finished */
   const [finishedFilter, setFinishedFilter] = useState<Tri | null>(null);
+  /** When Points is on, hide cards whose To-do improve/estimate resolves to +0. */
+  const [hideZeroTodo, setHideZeroTodo] = useState(false);
   const [recommendClass, setRecommendClass] = useState<JumpClass>("soldier");
   const [titleTarget, setTitleTarget] = useState<number | null>(null);
   const [customRank, setCustomRank] = useState("");
@@ -353,7 +357,7 @@ export function MapsGallery() {
   const [targetState, setTargetState] = useState<"idle" | "loading" | "ready" | "missing">("idle");
   const [todoList, setTodoList] = useState<TodoItem[]>([]);
   const [todoOpen, setTodoOpen] = useState(false);
-  type MapSort = "name" | "completions" | "gap" | "tier" | "rating" | "group" | "date";
+  type MapSort = "name" | "completions" | "gap" | "tier" | "rating" | "group" | "date" | "todo";
   const [mapSort, setMapSort] = useState<MapSort>("name");
   const [mapSortDir, setMapSortDir] = useState<"asc" | "desc">("asc");
   const [player, setPlayer] = useState<PlayerHit | null>(null);
@@ -748,7 +752,7 @@ export function MapsGallery() {
       if (seen[row.map] || !catalog[row.map] || finishByMap[row.map] !== row) continue;
       const gain = groupPointGain(row);
       const left = timeLeftFor(row);
-      if (!gain || left == null) continue;
+      if (!gain || !(gain.gain > 0) || left == null) continue;
       seen[row.map] = true;
       items.push({
         map: catalog[row.map],
@@ -840,6 +844,91 @@ export function MapsGallery() {
     setRecommendDetail(detail);
   }, [player, recommendResult, recommendOn, recordsState]);
 
+  function resolveSuggestPoints(
+    cardKey: string,
+    name: string,
+    zoneType: ZoneType,
+    zoneIndex: number | null | undefined,
+    cls: JumpClass,
+  ): number | null {
+    const finished =
+      zoneType === "map"
+        ? finishesByMap[name]?.[cls]
+        : finishesByKey[zoneFinishKey(name, zoneType, zoneIndex, cls)];
+    if (finished) {
+      const gain = groupPointGain(finished);
+      // Include 0 for R4 / flat improves and WR (no next step) so the button can show +0.
+      if (gain) return gain.gain;
+      return 0;
+    }
+    const catalogRow =
+      zoneType === "map"
+        ? maps.find((m) => m.cardKey === cardKey || m.name === name)
+        : zoneType === "course"
+          ? courseRows.find((m) => m.name === name && m.zoneIndex === zoneIndex)
+          : bonusRows.find((m) => m.name === name && m.zoneIndex === zoneIndex);
+    if (!catalogRow) return null;
+    let total = estimateMapPoints(catalogRow, cls, records, zoneType) ?? 0;
+    // First map clear also grants unfinished course boards on that map.
+    if (zoneType === "map") {
+      for (const course of courseRows) {
+        if (course.name !== name) continue;
+        const courseDone = finishesByKey[zoneFinishKey(name, "course", course.zoneIndex, cls)];
+        if (courseDone) continue;
+        const coursePts = estimateMapPoints(course, cls, records, "course");
+        if (typeof coursePts === "number" && coursePts > 0) total += coursePts;
+      }
+    }
+    // No tier for this class → not scoreable; omit To-do points entirely.
+    return total > 0 ? Math.round(total * 100) / 100 : null;
+  }
+
+  const suggestPointsByCard = useMemo(() => {
+    const out: Record<string, number> = Object.create(null);
+    if (!recommendOn) return out;
+    for (const map of displayItems) {
+      const cls = map.viewClass ?? jumpClass;
+      const pts = resolveSuggestPoints(
+        map.cardKey,
+        map.name,
+        map.zoneType ?? "map",
+        map.zoneIndex,
+        cls,
+      );
+      if (pts != null) out[map.cardKey] = pts;
+    }
+    // Keep to-do rows scored even when their cards are off-screen / other zone tab.
+    for (const item of todoList) {
+      if (out[item.key] != null) continue;
+      const pts = resolveSuggestPoints(
+        item.key,
+        item.name,
+        item.zoneType,
+        item.zoneIndex,
+        item.jumpClass,
+      );
+      if (pts != null) out[item.key] = pts;
+    }
+    for (const item of improvements) {
+      if (item.gain > 0) out[item.map.name] = item.gain;
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    recommendOn,
+    displayItems,
+    jumpClass,
+    records,
+    finishByCard,
+    finishesByMap,
+    finishesByKey,
+    improvements,
+    todoList,
+    maps,
+    courseRows,
+    bonusRows,
+  ]);
+
   function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
     if (q) {
@@ -877,7 +966,11 @@ export function MapsGallery() {
   }
 
   const filtered = useMemo(() => {
-    const list = displayItems.filter((m) => matchesBaseFilters(m, true));
+    const list = displayItems.filter((m) => {
+      if (!matchesBaseFilters(m, true)) return false;
+      if (recommendOn && hideZeroTodo && suggestPointsByCard[m.cardKey] === 0) return false;
+      return true;
+    });
     const dirMul = mapSortDir === "asc" ? 1 : -1;
     const completionsOf = (m: MapRow) => {
       const cls = m.viewClass ?? jumpClass;
@@ -904,6 +997,10 @@ export function MapsGallery() {
       const p = Math.floor(Number(row.placement));
       return p >= 1 && p <= 15 ? p : null;
     };
+    const todoOf = (m: MapRow) => {
+      const pts = suggestPointsByCard[m.cardKey];
+      return typeof pts === "number" ? pts : null;
+    };
 
     list.sort((a, b) => {
       let c = 0;
@@ -925,6 +1022,13 @@ export function MapsGallery() {
         else if (ga == null) c = 1;
         else if (gb == null) c = -1;
         else c = (ga - gb) * dirMul;
+      } else if (mapSort === "todo") {
+        const ta = todoOf(a);
+        const tb = todoOf(b);
+        if (ta == null && tb == null) c = 0;
+        else if (ta == null) c = 1;
+        else if (tb == null) c = -1;
+        else c = (ta - tb) * dirMul;
       } else c = a.name.localeCompare(b.name) * dirMul;
       // For zone rows with the same map name, break ties by cardKey.
       if (c === 0) c = a.cardKey.localeCompare(b.cardKey);
@@ -949,6 +1053,9 @@ export function MapsGallery() {
     mapSort,
     mapSortDir,
     jumpClass,
+    recommendOn,
+    hideZeroTodo,
+    suggestPointsByCard,
     // Only gap-sort order depends on cutoffs; other sorts must not rebuild on every cache hit
     // (that was cancelling in-flight G1/TT cutoff fetches).
     mapSort === "gap" ? groupTimeCache : null,
@@ -967,11 +1074,14 @@ export function MapsGallery() {
         message: "Loading catalog…",
       };
     }
-    if (mapSort === "group" || mapSort === "gap") {
+    if (mapSort === "group" || mapSort === "gap" || mapSort === "todo" || hideZeroTodo) {
       if (recordsState === "loading") {
         return {
           holding: true,
-          message: "Loading finishes for sorting…",
+          message:
+            mapSort === "todo" || hideZeroTodo
+              ? "Loading finishes for To-do…"
+              : "Loading finishes for sorting…",
         };
       }
     }
@@ -992,6 +1102,7 @@ export function MapsGallery() {
   }, [
     busy,
     mapSort,
+    hideZeroTodo,
     recordsState,
     records,
     filtered,
@@ -1053,10 +1164,12 @@ export function MapsGallery() {
     plazaTagsExclude,
     player,
     finishedFilter,
+    hideZeroTodo,
     mapSort,
     mapSortDir,
     jumpClass,
     zoneKind,
+    recommendOn,
   ]);
 
   // Keep an open course/bonus selection on the active Points class card.
@@ -1072,12 +1185,23 @@ export function MapsGallery() {
   // Drop player-only sorts / finished filter when no player is loaded.
   useEffect(() => {
     if (player) return;
-    if (PLAYER_SORTS.has(mapSort)) {
+    if (PLAYER_SORTS.has(mapSort) || TODO_SORTS.has(mapSort)) {
       setMapSort("name");
       setMapSortDir("asc");
     }
     if (finishedFilter) setFinishedFilter(null);
-  }, [player, mapSort, finishedFilter]);
+    if (hideZeroTodo) setHideZeroTodo(false);
+  }, [player, mapSort, finishedFilter, hideZeroTodo]);
+
+  // To-do sort / hide-+0 only apply while Points is on.
+  useEffect(() => {
+    if (recommendOn) return;
+    if (TODO_SORTS.has(mapSort)) {
+      setMapSort("name");
+      setMapSortDir("asc");
+    }
+    if (hideZeroTodo) setHideZeroTodo(false);
+  }, [recommendOn, mapSort, hideZeroTodo]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
@@ -1448,92 +1572,8 @@ export function MapsGallery() {
     setPlazaTags([]);
     setPlazaTagsExclude([]);
     setFinishedFilter(null);
+    setHideZeroTodo(false);
   }
-
-  function resolveSuggestPoints(
-    cardKey: string,
-    name: string,
-    zoneType: ZoneType,
-    zoneIndex: number | null | undefined,
-    cls: JumpClass,
-  ): number | null {
-    const finished =
-      zoneType === "map"
-        ? finishesByMap[name]?.[cls]
-        : finishesByKey[zoneFinishKey(name, zoneType, zoneIndex, cls)];
-    if (finished) {
-      const gain = groupPointGain(finished);
-      // Include 0 for R4 / flat improves and WR (no next step) so the button can show +0.
-      if (gain) return gain.gain;
-      return 0;
-    }
-    const catalogRow =
-      zoneType === "map"
-        ? maps.find((m) => m.cardKey === cardKey || m.name === name)
-        : zoneType === "course"
-          ? courseRows.find((m) => m.name === name && m.zoneIndex === zoneIndex)
-          : bonusRows.find((m) => m.name === name && m.zoneIndex === zoneIndex);
-    if (!catalogRow) return null;
-    let total = estimateMapPoints(catalogRow, cls, records, zoneType) ?? 0;
-    // First map clear also grants unfinished course boards on that map.
-    if (zoneType === "map") {
-      for (const course of courseRows) {
-        if (course.name !== name) continue;
-        const courseDone = finishesByKey[zoneFinishKey(name, "course", course.zoneIndex, cls)];
-        if (courseDone) continue;
-        const coursePts = estimateMapPoints(course, cls, records, "course");
-        if (typeof coursePts === "number" && coursePts > 0) total += coursePts;
-      }
-    }
-    // No tier for this class → not scoreable; omit To-do points entirely.
-    return total > 0 ? Math.round(total * 100) / 100 : null;
-  }
-
-  const suggestPointsByCard = useMemo(() => {
-    const out: Record<string, number> = Object.create(null);
-    if (!recommendOn) return out;
-    for (const map of displayItems) {
-      const cls = map.viewClass ?? jumpClass;
-      const pts = resolveSuggestPoints(
-        map.cardKey,
-        map.name,
-        map.zoneType ?? "map",
-        map.zoneIndex,
-        cls,
-      );
-      if (pts != null) out[map.cardKey] = pts;
-    }
-    // Keep to-do rows scored even when their cards are off-screen / other zone tab.
-    for (const item of todoList) {
-      if (out[item.key] != null) continue;
-      const pts = resolveSuggestPoints(
-        item.key,
-        item.name,
-        item.zoneType,
-        item.zoneIndex,
-        item.jumpClass,
-      );
-      if (pts != null) out[item.key] = pts;
-    }
-    for (const item of improvements) {
-      if (item.gain > 0) out[item.map.name] = item.gain;
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    recommendOn,
-    displayItems,
-    jumpClass,
-    records,
-    finishByCard,
-    finishesByMap,
-    finishesByKey,
-    improvements,
-    todoList,
-    maps,
-    courseRows,
-    bonusRows,
-  ]);
 
   const solTodos = todoList.filter((t) => t.jumpClass === "soldier");
   const demTodos = todoList.filter((t) => t.jumpClass === "demoman");
@@ -2117,6 +2157,20 @@ export function MapsGallery() {
                 ? "Finished only"
                 : "Hide finished"}
           </button>
+          <button
+            type="button"
+            className={`filter-btn${hideZeroTodo ? " active" : ""}`}
+            title={
+              recommendOn
+                ? "Hide cards whose To-do gain is +0 (R4 / WR)"
+                : "Turn Points on to filter by To-do gain"
+            }
+            aria-pressed={hideZeroTodo}
+            disabled={!recommendOn}
+            onClick={() => setHideZeroTodo((v) => !v)}
+          >
+            Hide +0 To-do
+          </button>
           <label className="maps-sort-label">
             Sort
             <select
@@ -2124,6 +2178,7 @@ export function MapsGallery() {
               onChange={(e) => {
                 const [key, dir] = e.target.value.split(":") as [MapSort, "asc" | "desc"];
                 if (!player && PLAYER_SORTS.has(key)) return;
+                if (!recommendOn && TODO_SORTS.has(key)) return;
                 setMapSort(key);
                 setMapSortDir(dir);
               }}
@@ -2139,6 +2194,12 @@ export function MapsGallery() {
                   <option value="gap:desc">Time gap high→low</option>
                   <option value="group:desc">Group G5→WR</option>
                   <option value="group:asc">Group WR→G5</option>
+                </>
+              )}
+              {recommendOn && (
+                <>
+                  <option value="todo:desc">To-do high→low</option>
+                  <option value="todo:asc">To-do low→high</option>
                 </>
               )}
               <option value="tier:asc">Tier low→high</option>
