@@ -948,17 +948,54 @@ export function MapsGallery() {
   ]);
 
   /**
-   * Time-gap sort needs climb cutoffs for every finished card in the filtered set.
-   * Other sorts (name/completions/tier/rating/date/group) use catalog or finish records only.
+   * Hold the grid until the active sort's inputs are complete (no mid-load reshuffle).
+   * - Catalog sorts wait on `busy` (Tempus + Plaza/courses/bonuses catalog).
+   * - Group waits on player records (placements arrive as one payload).
+   * - Gap waits on records, then every climb cutoff for the filtered set.
    */
-  const gapSortLoading = useMemo(() => {
-    if (mapSort !== "gap" || recordsState !== "ready" || !records?.length) return false;
-    for (const card of filtered) {
-      if (isCutoffPending(finishByCard[card.cardKey])) return true;
+  const sortHold = useMemo(() => {
+    if (busy) {
+      return {
+        holding: true,
+        message: "Loading catalog…",
+      };
     }
-    return false;
+    if (mapSort === "group" || mapSort === "gap") {
+      if (recordsState === "loading") {
+        return {
+          holding: true,
+          message: "Loading finishes for sorting…",
+        };
+      }
+    }
+    if (mapSort === "gap" && recordsState === "ready" && records?.length) {
+      for (const card of filtered) {
+        if (isCutoffPending(finishByCard[card.cardKey])) {
+          return {
+            holding: true,
+            message: `Loading time gaps for all matching ${
+              zoneKind === "course" ? "courses" : zoneKind === "bonus" ? "bonuses" : "maps"
+            }…`,
+          };
+        }
+      }
+    }
+    return { holding: false, message: "" };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapSort, recordsState, records, filtered, finishByCard, groupTimeCache, plazaByName, courseRows, bonusRows]);
+  }, [
+    busy,
+    mapSort,
+    recordsState,
+    records,
+    filtered,
+    finishByCard,
+    groupTimeCache,
+    plazaByName,
+    courseRows,
+    bonusRows,
+    zoneKind,
+  ]);
+  const gapSortLoading = sortHold.holding;
 
   const tagCounts = useMemo(() => {
     const base = maps.filter((m) => matchesBaseFilters(m, false));
@@ -1027,18 +1064,24 @@ export function MapsGallery() {
 
   useEffect(() => {
     const node = loadMoreRef.current;
-    if (!node || !hasMore) return;
+    // Sentinel unmounts while gap-sort cutoffs load; must re-bind when it returns.
+    if (!node || !hasMore || gapSortLoading) return;
+    const filteredLen = filtered.length;
+    const bump = () => {
+      setVisibleCount((n) => Math.min(n + PAGE_SIZE, filteredLen));
+    };
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisibleCount((n) => Math.min(n + PAGE_SIZE, filtered.length));
-        }
+        if (entries.some((e) => e.isIntersecting)) bump();
       },
       { root: null, rootMargin: "400px 0px", threshold: 0 },
     );
     observer.observe(node);
+    // Re-observe after remount often won't emit if the sentinel is already on screen.
+    const rect = node.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 400) bump();
     return () => observer.disconnect();
-  }, [hasMore, filtered.length, pageItems.length]);
+  }, [hasMore, gapSortLoading, filtered.length, pageItems.length]);
 
   // Load Tempus points at the chosen Points target (title band or custom rank).
   useEffect(() => {
@@ -2055,16 +2098,14 @@ export function MapsGallery() {
 
       {error && <p className="error-box">{error}</p>}
       {relayNote && !error && <p className="muted">{relayNote}</p>}
-      {busy && <p className="muted">Loading maps…</p>}
-      {gapSortLoading && (
+      {sortHold.holding && (
         <p className="muted" role="status">
-          Loading time gaps for all matching{" "}
-          {zoneKind === "course" ? "courses" : zoneKind === "bonus" ? "bonuses" : "maps"}…
+          {sortHold.message}
         </p>
       )}
 
-      <div className="maps-card-grid" hidden={gapSortLoading} aria-busy={gapSortLoading}>
-        {!gapSortLoading &&
+      <div className="maps-card-grid" hidden={sortHold.holding} aria-busy={sortHold.holding}>
+        {!sortHold.holding &&
           pageItems.map((m) => {
           const url = bg[m.name]; // parent map name for background
           const style = url
@@ -2256,19 +2297,19 @@ export function MapsGallery() {
         })}
       </div>
 
-      {!gapSortLoading && hasMore && (
+      {!sortHold.holding && hasMore && (
         <div ref={loadMoreRef} className="maps-load-more muted" aria-hidden={false}>
           Loading more maps…
         </div>
       )}
-      {!gapSortLoading && !hasMore && filtered.length > 0 && (
+      {!sortHold.holding && !hasMore && filtered.length > 0 && (
         <p className="muted" style={{ textAlign: "center", marginTop: "0.85rem" }}>
           Showing all {filtered.length}{" "}
           {zoneKind === "course" ? "courses" : zoneKind === "bonus" ? "bonuses" : "maps"}
         </p>
       )}
 
-      {!busy && !gapSortLoading && !filtered.length && (
+      {!sortHold.holding && !filtered.length && (
         <p className="muted">No maps match these filters.</p>
       )}
 
