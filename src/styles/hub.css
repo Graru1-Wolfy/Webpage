@@ -1349,6 +1349,78 @@ a.seg-btn {
   margin-top: 0.15rem;
 }
 
+/* Zone detail list in MapDetailModal */
+.map-detail-zones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+}
+
+.map-detail-zone-section {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.6rem;
+}
+
+.map-detail-zone-heading {
+  font-family: var(--font-subtitle);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.35rem;
+}
+
+.map-detail-zone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.map-detail-zone-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.2rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.map-detail-zone-row:first-child {
+  border-top: none;
+}
+
+.map-detail-zone-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 2rem;
+  flex-shrink: 0;
+}
+
+.map-detail-zone-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+
+.map-detail-zone-class-label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  opacity: 0.75;
+  min-width: 2.2rem;
+}
+
+/* Zone kind toggle in Maps filter bar */
+.maps-zone-toggle {
+  flex-shrink: 0;
+}
+
 .tag-pill:disabled {
   opacity: 0.4;
   cursor: not-allowed;

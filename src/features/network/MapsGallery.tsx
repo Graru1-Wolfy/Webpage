@@ -7,10 +7,13 @@ import {
   searchPlayersAndMaps,
 } from "../../lib/tempusClient";
 import {
+  fetchRelayCourses,
+  fetchRelayBonuses,
   fetchRelayGroupTimes,
   fetchRelayMaps,
   fetchRelayPlayerRecords,
   type RelayMap,
+  type RelayZone,
 } from "../../lib/plazaRelay";
 import { ALL_PLAZA_TAGS, resolveMapBackground } from "../../lib/plazaMaps";
 import {
@@ -43,6 +46,7 @@ import {
   type JumpClass,
   type PlazaMapInfo,
   type PlazaRecord,
+  type ZoneType,
   cutoffRank,
   estimateMapPoints,
   formatSuggestPoints,
@@ -50,7 +54,9 @@ import {
   groupName,
   groupPointGain,
   nextGroupStep,
+  normalizeZoneType,
   usualGroup,
+  zoneFinishKey,
 } from "../../lib/recommendLogic";
 import { MapTagFilterModal } from "./MapTagFilterModal";
 import { MapDetailModal } from "./MapDetailModal";
@@ -68,6 +74,12 @@ type MapRow = CatalogMap & {
   courses?: number | null;
   bonuses?: number | null;
   dateAdded?: number | null;
+  /** Unique identifier: map name for maps; "course:mapId:idx" or "bonus:mapId:idx" for zones. */
+  cardKey: string;
+  /** "map" for regular maps, "course" or "bonus" for zone entries. */
+  zoneType?: ZoneType;
+  /** Zone index (1-based) for course/bonus rows; null for map rows. */
+  zoneIndex?: number | null;
 };
 
 type PlayerHit = { id: number; name: string };
@@ -89,7 +101,14 @@ const RATINGS = [1, 2, 3, 4] as const;
 const PAGE_SIZE = 24;
 const RANK_CHOICES = rankChoices();
 
-type TodoItem = { name: string; points: number; jumpClass: JumpClass };
+type TodoItem = {
+  key: string;
+  name: string;
+  points: number;
+  jumpClass: JumpClass;
+  zoneType: ZoneType;
+  zoneIndex?: number | null;
+};
 
 type RankBoundary = {
   rank: number | null;
@@ -223,6 +242,9 @@ async function loadMapsCatalog(): Promise<{
       demCompletions: null,
       dateAdded: null,
       intendedClass: null,
+      cardKey: m.name,
+      zoneType: "map",
+      zoneIndex: null,
     });
   }
 
@@ -251,6 +273,9 @@ async function loadMapsCatalog(): Promise<{
           demCompletions: null,
           dateAdded: null,
           intendedClass: null,
+          cardKey: m.name,
+          zoneType: "map",
+          zoneIndex: null,
         };
         applyPlazaFields(created, m);
         byName.set(m.name, created);
@@ -333,23 +358,114 @@ export function MapsGallery() {
   const [groupTimeCache, setGroupTimeCache] = useState<Record<string, number | false>>({});
   const groupTimeFlight = useRef<Record<string, true>>({});
 
+  // Zone-kind state: which category is displayed in the gallery.
+  const [zoneKind, setZoneKind] = useState<ZoneType>("map");
+  const [courseRows, setCourseRows] = useState<MapRow[]>([]);
+  const [bonusRows, setBonusRows] = useState<MapRow[]>([]);
+  /** PlazaMapInfo entries for zones, keyed by zone cardKey for cutoff/timeLeft lookups. */
+  const [zoneInfoByCard, setZoneInfoByCard] = useState<Record<string, PlazaMapInfo>>({});
+
   const jumpClass = recommendClass;
   const plazaByName = useMemo(() => {
     const map: Record<string, PlazaMapInfo> = Object.create(null);
     for (const info of plazaMaps) {
       if (info?.name) map[info.name] = info;
     }
+    // Add zone-specific entries keyed by cardKey (e.g. "course:123:1").
+    for (const [key, info] of Object.entries(zoneInfoByCard)) {
+      map[key] = info;
+    }
     return map;
-  }, [plazaMaps]);
+  }, [plazaMaps, zoneInfoByCard]);
 
   useEffect(() => {
     setBusy(true);
     setError(null);
-    loadMapsCatalog()
-      .then(({ maps: list, plazaMaps: plaza, note }) => {
+    Promise.all([
+      loadMapsCatalog(),
+      fetchRelayCourses().catch((): RelayZone[] => []),
+      fetchRelayBonuses().catch((): RelayZone[] => []),
+    ])
+      .then(([{ maps: list, plazaMaps: plaza, note }, rawCourses, rawBonuses]) => {
         setMaps(list);
         setPlazaMaps(plaza);
         setRelayNote(note);
+
+        // Build lookup maps for zone → parent map merging.
+        const mapById = new Map<number, MapRow>();
+        const mapByName = new Map<string, MapRow>();
+        for (const m of list) {
+          if (typeof m.id === "number") mapById.set(m.id, m);
+          mapByName.set(m.name, m);
+        }
+
+        function zoneToRow(zone: RelayZone): MapRow | null {
+          if (!zone.name || !zone.map_id || typeof zone.index !== "number" || zone.index < 1) return null;
+          const parentMap = mapById.get(zone.map_id) ?? mapByName.get(zone.name);
+          const cardKey = `${zone.type}:${zone.map_id}:${zone.index}`;
+          return {
+            name: zone.name,
+            cardKey,
+            zoneType: zone.type,
+            zoneIndex: zone.index,
+            id: zone.map_id,
+            solTier: zone.soldier_tier ?? null,
+            demTier: zone.demoman_tier ?? null,
+            solRating: zone.soldier_rating ?? null,
+            demRating: zone.demoman_rating ?? null,
+            intendedClass: zone.intended_class ?? parentMap?.intendedClass ?? null,
+            solCompletions: zone.soldier_completions ?? null,
+            demCompletions: zone.demoman_completions ?? null,
+            courses: null,
+            bonuses: null,
+            dateAdded: null,
+            authors: parentMap?.authors ?? "Unknown",
+            tags: [],
+          };
+        }
+
+        const newCourseRows: MapRow[] = [];
+        const newBonusRows: MapRow[] = [];
+        const newZoneInfoByCard: Record<string, PlazaMapInfo> = Object.create(null);
+
+        for (const zone of rawCourses) {
+          const row = zoneToRow(zone);
+          if (!row) continue;
+          newCourseRows.push(row);
+          newZoneInfoByCard[row.cardKey] = {
+            name: row.cardKey,
+            id: zone.map_id,
+            soldier_g1: zone.soldier_g1 ?? null,
+            soldier_g2: zone.soldier_g2 ?? null,
+            soldier_g3: zone.soldier_g3 ?? null,
+            soldier_g4: zone.soldier_g4 ?? null,
+            demoman_g1: zone.demoman_g1 ?? null,
+            demoman_g2: zone.demoman_g2 ?? null,
+            demoman_g3: zone.demoman_g3 ?? null,
+            demoman_g4: zone.demoman_g4 ?? null,
+          };
+        }
+        for (const zone of rawBonuses) {
+          const row = zoneToRow(zone);
+          if (!row) continue;
+          newBonusRows.push(row);
+          newZoneInfoByCard[row.cardKey] = {
+            name: row.cardKey,
+            id: zone.map_id,
+            soldier_g1: zone.soldier_g1 ?? null,
+            soldier_g2: zone.soldier_g2 ?? null,
+            soldier_g3: zone.soldier_g3 ?? null,
+            soldier_g4: zone.soldier_g4 ?? null,
+            demoman_g1: zone.demoman_g1 ?? null,
+            demoman_g2: zone.demoman_g2 ?? null,
+            demoman_g3: zone.demoman_g3 ?? null,
+            demoman_g4: zone.demoman_g4 ?? null,
+          };
+        }
+
+        setCourseRows(newCourseRows);
+        setBonusRows(newBonusRows);
+        setZoneInfoByCard(newZoneInfoByCard);
       })
       .catch(() => setError("Could not load Tempus map catalog."))
       .finally(() => setBusy(false));
@@ -492,6 +608,21 @@ export function MapsGallery() {
     return out;
   }, [records, recordsState]);
 
+  /** All finishes (all zone types, both classes) keyed by zoneFinishKey. */
+  const finishesByKey = useMemo(() => {
+    const out: Record<string, PlazaRecord> = Object.create(null);
+    if (recordsState !== "ready" || !records) return out;
+    for (const row of records) {
+      if (!row || typeof row.map !== "string") continue;
+      const cls =
+        row.class === "demoman" ? "demoman" : row.class === "soldier" ? "soldier" : null;
+      if (!cls) continue;
+      const key = zoneFinishKey(row.map, row.type, row.index, cls);
+      if (!out[key]) out[key] = row;
+    }
+    return out;
+  }, [records, recordsState]);
+
   /** Active Points-class finish only — drives Finished filter, climbs, and to-do estimates. */
   const finishByMap = useMemo(() => {
     const out: Record<string, PlazaRecord> = Object.create(null);
@@ -502,6 +633,24 @@ export function MapsGallery() {
     return out;
   }, [finishesByMap, jumpClass]);
 
+  /** Current display set: maps, courseRows, or bonusRows depending on zoneKind. */
+  const displayItems = useMemo((): MapRow[] => {
+    if (zoneKind === "course") return courseRows;
+    if (zoneKind === "bonus") return bonusRows;
+    return maps;
+  }, [zoneKind, maps, courseRows, bonusRows]);
+
+  /** Active-class finish keyed by cardKey across all zone types. */
+  const finishByCard = useMemo(() => {
+    const out: Record<string, PlazaRecord> = Object.create(null);
+    for (const row of displayItems) {
+      const key = zoneFinishKey(row.name, row.zoneType ?? "map", row.zoneIndex, jumpClass);
+      const rec = finishesByKey[key];
+      if (rec) out[row.cardKey] = rec;
+    }
+    return out;
+  }, [finishesByKey, displayItems, jumpClass]);
+
   const recordClass = (row: PlazaRecord): JumpClass =>
     row.class === "demoman" ? "demoman" : "soldier";
 
@@ -510,7 +659,13 @@ export function MapsGallery() {
     const step = nextGroupStep(row.placement ?? null);
     if (!step) return null;
     const cls = recordClass(row);
-    const info = plazaByName[row.map];
+    // For zone records, prefer zone-specific PlazaMapInfo keyed by cardKey.
+    const ztype = normalizeZoneType(row.type);
+    const zoneCardKey =
+      ztype !== "map" && row.map_id != null
+        ? `${ztype}:${row.map_id}:${row.index ?? 0}`
+        : null;
+    const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
     const rank = cutoffRank(info, cls, step.group);
     if (!info || typeof info.id !== "number" || rank == null) return null;
     const key = `${cls}:${info.id}:${rank}`;
@@ -527,7 +682,8 @@ export function MapsGallery() {
     const items: ImprovementItem[] = [];
     const seen: Record<string, true> = Object.create(null);
     for (const row of records) {
-      if (!row || seen[row.map] || !catalog[row.map] || finishByMap[row.map] !== row) continue;
+      if (!row || (row.type && row.type !== "map")) continue; // map finishes only
+      if (seen[row.map] || !catalog[row.map] || finishByMap[row.map] !== row) continue;
       const gain = groupPointGain(row);
       const left = timeLeftFor(row);
       if (!gain || left == null) continue;
@@ -624,8 +780,17 @@ export function MapsGallery() {
 
   function matchesBaseFilters(m: MapRow, includeTags: boolean) {
     const q = query.toLowerCase().trim();
-    if (q && !m.name.toLowerCase().includes(q) && !(m.authors || "").toLowerCase().includes(q)) {
-      return false;
+    if (q) {
+      const nameMatch = m.name.toLowerCase().includes(q);
+      const authorMatch = (m.authors || "").toLowerCase().includes(q);
+      // Also match "c1", "b2" style shorthand for zone cards.
+      const zoneLabel =
+        m.zoneType === "course"
+          ? `c${m.zoneIndex}`
+          : m.zoneType === "bonus"
+            ? `b${m.zoneIndex}`
+            : "";
+      if (!nameMatch && !authorMatch && !(zoneLabel && zoneLabel.includes(q))) return false;
     }
     if (!matchesTriValue(m.solTier, solTiers)) return false;
     if (!matchesTriValue(m.demTier, demTiers)) return false;
@@ -633,16 +798,19 @@ export function MapsGallery() {
     if (!matchesTriValue(m.demRating, demRatings)) return false;
     if (!matchesIntendedClass(m.intendedClass, intendedSol, intendedDem)) return false;
     if (player && finishedFilter) {
-      const done = !!finishByMap[m.name];
+      const done = !!finishByCard[m.cardKey];
       if (finishedFilter === "include" && !done) return false;
       if (finishedFilter === "exclude" && done) return false;
     }
-    if (includeTags && !matchesTags(m.tags, plazaTags, plazaTagsExclude)) return false;
+    // Skip tag filters for zone (course/bonus) rows — zones have no Plaza tags.
+    if (includeTags && (!m.zoneType || m.zoneType === "map")) {
+      if (!matchesTags(m.tags, plazaTags, plazaTagsExclude)) return false;
+    }
     return true;
   }
 
   const filtered = useMemo(() => {
-    const list = maps.filter((m) => matchesBaseFilters(m, true));
+    const list = displayItems.filter((m) => matchesBaseFilters(m, true));
     const dirMul = mapSortDir === "asc" ? 1 : -1;
     const completionsOf = (m: MapRow) =>
       (typeof m.solCompletions === "number" ? m.solCompletions : 0) +
@@ -657,10 +825,10 @@ export function MapsGallery() {
     };
     const dateOf = (m: MapRow) =>
       typeof m.dateAdded === "number" && m.dateAdded > 0 ? m.dateAdded : 0;
-    const gapOf = (m: MapRow) => timeLeftFor(finishByMap[m.name]);
+    const gapOf = (m: MapRow) => timeLeftFor(finishByCard[m.cardKey]);
     /** Placement rank: WR=1 … G5=15; unfinished → null (sort last). */
     const groupOf = (m: MapRow) => {
-      const row = finishByMap[m.name];
+      const row = finishByCard[m.cardKey];
       if (!row) return null;
       const p = Math.floor(Number(row.placement));
       return p >= 1 && p <= 15 ? p : null;
@@ -687,13 +855,14 @@ export function MapsGallery() {
         else if (gb == null) c = -1;
         else c = (ga - gb) * dirMul;
       } else c = a.name.localeCompare(b.name) * dirMul;
-      if (c === 0) c = a.name.localeCompare(b.name);
+      // For zone rows with the same map name, break ties by cardKey.
+      if (c === 0) c = a.cardKey.localeCompare(b.cardKey);
       return c;
     });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    maps,
+    displayItems,
     query,
     solTiers,
     demTiers,
@@ -705,7 +874,7 @@ export function MapsGallery() {
     plazaTagsExclude,
     player,
     finishedFilter,
-    finishByMap,
+    finishByCard,
     mapSort,
     mapSortDir,
     jumpClass,
@@ -764,6 +933,7 @@ export function MapsGallery() {
     mapSort,
     mapSortDir,
     jumpClass,
+    zoneKind,
   ]);
 
   useEffect(() => {
@@ -850,16 +1020,30 @@ export function MapsGallery() {
     const ownedFlights: string[] = [];
 
     function collectCuts(): Cut[] {
-      const preferred = new Set(pageItems.map((m) => m.name));
+      // Build a set of visible cardKeys for fast membership checks (handles zones too).
+      const preferredCardKeys = new Set(pageItems.map((m) => m.cardKey));
       const out: Cut[] = [];
       const seen: Record<string, true> = Object.create(null);
       for (const row of recordRows) {
-        if (!row || (row.type && row.type !== "map")) continue;
+        if (!row) continue;
         if (row.class !== "soldier" && row.class !== "demoman") continue;
-        if (!preferred.has(row.map)) continue;
+        const ztype = normalizeZoneType(row.type);
+        // Reconstruct this record's cardKey to check visibility.
+        const recCardKey =
+          ztype === "map"
+            ? row.map
+            : row.map_id != null
+              ? `${ztype}:${row.map_id}:${row.index ?? 0}`
+              : null;
+        if (!recCardKey || !preferredCardKeys.has(recCardKey)) continue;
         const cls = recordClass(row);
         const step = nextGroupStep(row.placement ?? null);
-        const info = plazaByName[row.map];
+        // Zone-aware PlazaMapInfo lookup.
+        const zoneCardKey =
+          ztype !== "map" && row.map_id != null
+            ? `${ztype}:${row.map_id}:${row.index ?? 0}`
+            : null;
+        const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
         if (!step || typeof row.duration !== "number") continue;
         const rank = cutoffRank(info, cls, step.group);
         if (!info || typeof info.id !== "number" || rank == null) continue;
@@ -952,24 +1136,25 @@ export function MapsGallery() {
     setFinishedFilter(null);
   }
 
-  const suggestPointsByMap = useMemo(() => {
+  const suggestPointsByCard = useMemo(() => {
     const out: Record<string, number> = Object.create(null);
     if (!recommendOn) return out;
-    for (const map of maps) {
-      const finished = finishByMap[map.name];
+    for (const map of displayItems) {
+      const finished = finishByCard[map.cardKey];
       if (finished) {
         const gain = groupPointGain(finished);
-        if (gain && gain.gain > 0) out[map.name] = gain.gain;
+        if (gain && gain.gain > 0) out[map.cardKey] = gain.gain;
         continue;
       }
-      const pts = estimateMapPoints(map, jumpClass, records);
-      if (typeof pts === "number" && pts > 0) out[map.name] = pts;
+      const pts = estimateMapPoints(map, jumpClass, records, map.zoneType ?? "map");
+      if (typeof pts === "number" && pts > 0) out[map.cardKey] = pts;
     }
+    // Map-type improvements (always map view; cardKey === map name for map rows).
     for (const item of improvements) {
       if (item.gain > 0) out[item.map.name] = item.gain;
     }
     return out;
-  }, [recommendOn, maps, jumpClass, records, finishByMap, improvements]);
+  }, [recommendOn, displayItems, jumpClass, records, finishByCard, improvements]);
 
   const solTodos = todoList.filter((t) => t.jumpClass === "soldier");
   const demTodos = todoList.filter((t) => t.jumpClass === "demoman");
@@ -987,14 +1172,23 @@ export function MapsGallery() {
     return auto?.label || "next title";
   })();
 
-  function addTodo(name: string, points: number | null | undefined) {
-    if (todoList.some((t) => t.name === name && t.jumpClass === jumpClass)) return;
+  function addTodo(
+    key: string,
+    name: string,
+    points: number | null | undefined,
+    zoneType: ZoneType,
+    zoneIndex?: number | null,
+  ) {
+    if (todoList.some((t) => t.key === key && t.jumpClass === jumpClass)) return;
     const pts = typeof points === "number" && points > 0 ? points : 0;
-    setTodoList((prev) => [...prev, { name, points: pts, jumpClass }]);
+    setTodoList((prev) => [
+      ...prev,
+      { key, name, points: pts, jumpClass, zoneType, zoneIndex: zoneIndex ?? null },
+    ]);
   }
 
-  function removeTodo(name: string, cls: JumpClass = jumpClass) {
-    setTodoList((prev) => prev.filter((t) => !(t.name === name && t.jumpClass === cls)));
+  function removeTodo(key: string, cls: JumpClass = jumpClass) {
+    setTodoList((prev) => prev.filter((t) => !(t.key === key && t.jumpClass === cls)));
   }
 
   function clearTodos(cls?: JumpClass) {
@@ -1008,9 +1202,9 @@ export function MapsGallery() {
   function pickRandom() {
     if (!filtered.length) return;
     const pick = filtered[Math.floor(Math.random() * filtered.length)];
-    const idx = filtered.findIndex((m) => m.name === pick.name);
+    const idx = filtered.findIndex((m) => m.cardKey === pick.cardKey);
     if (idx >= 0) setVisibleCount((n) => Math.max(n, idx + 1));
-    setSelected(pick.name);
+    setSelected(pick.cardKey);
   }
 
   function finishGroupLabel(row: PlazaRecord | undefined): string {
@@ -1033,7 +1227,13 @@ export function MapsGallery() {
       return label ? `${group} · ${label}→${step.group}` : [group, rating].filter(Boolean).join(" · ");
     }
     const cls = recordClass(row);
-    const info = plazaByName[row.map];
+    // Zone-aware info lookup (matches timeLeftFor logic).
+    const ztype = normalizeZoneType(row.type);
+    const zoneCardKey =
+      ztype !== "map" && row.map_id != null
+        ? `${ztype}:${row.map_id}:${row.index ?? 0}`
+        : null;
+    const info = (zoneCardKey ? plazaByName[zoneCardKey] : null) ?? plazaByName[row.map];
     const rank = cutoffRank(info, cls, step.group);
     const key =
       info && typeof info.id === "number" && rank != null ? `${cls}:${info.id}:${rank}` : null;
@@ -1041,12 +1241,56 @@ export function MapsGallery() {
       return `${group} · …→${step.group}`;
     }
     if (key && !(key in groupTimeCache)) return `${group} · …→${step.group}`;
-    // Cutoff missing/failed — show group + map rating so the column still has context.
+    // Cutoff missing/failed — show group + rating for context.
     return [group, rating].filter(Boolean).join(" · ");
   }
 
-  const selectedRow = maps.find((m) => m.name === selected) || null;
-  const selectedFinishes = selectedRow ? finishesByMap[selectedRow.name] : undefined;
+  const selectedRow =
+    selected != null
+      ? (maps.find((m) => m.cardKey === selected) ??
+          courseRows.find((m) => m.cardKey === selected) ??
+          bonusRows.find((m) => m.cardKey === selected) ??
+          null)
+      : null;
+
+  // For the detail modal, resolve the parent map row when a zone card is selected.
+  const modalMapRow = (() => {
+    if (!selectedRow) return null;
+    if (!selectedRow.zoneType || selectedRow.zoneType === "map") return selectedRow;
+    return (
+      maps.find((m) => m.name === selectedRow.name && (!m.zoneType || m.zoneType === "map")) ??
+      selectedRow
+    );
+  })();
+
+  // Build zone list for the modal (courses + bonuses for the shown map).
+  const modalZoneList = (() => {
+    if (!modalMapRow || (modalMapRow.zoneType && modalMapRow.zoneType !== "map")) return undefined;
+    const name = modalMapRow.name;
+    const zones = [
+      ...courseRows.filter((z) => z.name === name),
+      ...bonusRows.filter((z) => z.name === name),
+    ];
+    if (!zones.length) return undefined;
+    return zones.map((z) => ({
+      type: z.zoneType as "course" | "bonus",
+      index: z.zoneIndex ?? 0,
+      solTier: z.solTier,
+      demTier: z.demTier,
+      solRating: z.solRating,
+      demRating: z.demRating,
+      solFinish:
+        classClimbLabel(
+          finishesByKey[zoneFinishKey(z.name, z.zoneType, z.zoneIndex, "soldier")],
+        ) || undefined,
+      demFinish:
+        classClimbLabel(
+          finishesByKey[zoneFinishKey(z.name, z.zoneType, z.zoneIndex, "demoman")],
+        ) || undefined,
+    }));
+  })();
+
+  const selectedFinishes = modalMapRow ? finishesByMap[modalMapRow.name] : undefined;
 
   return (
     <div className="maps-gallery surface-dense">
@@ -1255,15 +1499,20 @@ export function MapsGallery() {
                         ) : (
                           <ul className="points-todo-list">
                             {items.map((item) => (
-                              <li key={`${cls}:${item.name}`}>
+                              <li key={`${cls}:${item.key}`}>
                                 <span>
                                   {item.name}
+                                  {item.zoneType === "course" && item.zoneIndex
+                                    ? ` · C${item.zoneIndex}`
+                                    : item.zoneType === "bonus" && item.zoneIndex
+                                      ? ` · B${item.zoneIndex}`
+                                      : ""}
                                   {item.points > 0 ? ` · ${formatSuggestPoints(item.points)} pts` : ""}
                                 </span>
                                 <button
                                   type="button"
                                   className="btn"
-                                  onClick={() => removeTodo(item.name, cls)}
+                                  onClick={() => removeTodo(item.key, cls)}
                                 >
                                   Remove
                                 </button>
@@ -1391,6 +1640,23 @@ export function MapsGallery() {
         </div>
 
         <div className="maps-compact-controls">
+          {/* Zone kind toggle */}
+          <div className="seg maps-zone-toggle" role="group" aria-label="Zone type">
+            {(["map", "course", "bonus"] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className={`seg-btn${zoneKind === kind ? " active" : ""}`}
+                onClick={() => {
+                  setZoneKind(kind);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+              >
+                {kind === "map" ? "Maps" : kind === "course" ? "Courses" : "Bonuses"}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             className={`filter-btn${plazaTags.length || plazaTagsExclude.length ? " active" : ""}`}
@@ -1405,7 +1671,7 @@ export function MapsGallery() {
             Clear
           </button>
           <span className="filter-count">
-            {filtered.length}/{maps.length || 0}
+            {filtered.length}/{displayItems.length || 0}
           </span>
           <label className="search-input-wrapper">
             <svg
@@ -1486,30 +1752,42 @@ export function MapsGallery() {
 
       <div className="maps-card-grid">
         {pageItems.map((m) => {
-          const url = bg[m.name];
+          const url = bg[m.name]; // parent map name for background
           const style = url
             ? ({ ["--map-bg" as string]: `url("${url}")` } as CSSProperties)
             : undefined;
-          const finishes = finishesByMap[m.name];
-          const solFinish = finishes?.soldier;
-          const demFinish = finishes?.demoman;
+          const isZone = m.zoneType === "course" || m.zoneType === "bonus";
+          // For map cards: use finishesByMap (both sol/dem); for zone cards: use finishesByKey.
+          const solFinish = isZone
+            ? finishesByKey[zoneFinishKey(m.name, m.zoneType, m.zoneIndex, "soldier")]
+            : finishesByMap[m.name]?.soldier;
+          const demFinish = isZone
+            ? finishesByKey[zoneFinishKey(m.name, m.zoneType, m.zoneIndex, "demoman")]
+            : finishesByMap[m.name]?.demoman;
           const solClimb = classClimbLabel(solFinish);
           const demClimb = classClimbLabel(demFinish);
           const intended = intendedFromPlaza(m.intendedClass);
-          const todoPts = suggestPointsByMap[m.name];
+          const todoPts = suggestPointsByCard[m.cardKey];
           const todoPtsLabel =
             typeof todoPts === "number" && todoPts > 0 ? `+${formatSuggestPoints(todoPts)}` : "";
+          // Card title: show zone suffix for course/bonus cards.
+          const cardTitle =
+            m.zoneType === "course"
+              ? `${m.name} · C${m.zoneIndex}`
+              : m.zoneType === "bonus"
+                ? `${m.name} · B${m.zoneIndex}`
+                : m.name;
           return (
             <button
-              key={m.name}
+              key={m.cardKey}
               type="button"
-              className={`plaza-map-card rich${url ? " has-map-bg" : ""}${selected === m.name ? " selected" : ""}`}
+              className={`plaza-map-card rich${url ? " has-map-bg" : ""}${selected === m.cardKey ? " selected" : ""}`}
               style={style}
-              onClick={() => setSelected(m.name)}
+              onClick={() => setSelected(m.cardKey)}
             >
               <span className="plaza-map-overlay rich">
                 <span className="map-card-top">
-                  <span className="plaza-map-name">{m.name}</span>
+                  <span className="plaza-map-name">{cardTitle}</span>
                   <span className="map-card-intended" aria-label={`Intended: ${intended}`}>
                     {(intended === "soldier" || intended === "both") && (
                       <img src={SOLDIER_ICON} alt="Soldier intended" className="class-icon-badge" width={22} height={22} />
@@ -1548,16 +1826,19 @@ export function MapsGallery() {
                     </span>
                   </span>
 
-                  <span className="map-card-zones">
-                    <span>
-                      <span className="map-card-zone-label">Courses</span>
-                      <strong>{fmtCount(m.courses)}</strong>
+                  {/* Only show course/bonus counts for map-type cards. */}
+                  {!isZone && (
+                    <span className="map-card-zones">
+                      <span>
+                        <span className="map-card-zone-label">Courses</span>
+                        <strong>{fmtCount(m.courses)}</strong>
+                      </span>
+                      <span>
+                        <span className="map-card-zone-label">Bonuses</span>
+                        <strong>{fmtCount(m.bonuses)}</strong>
+                      </span>
                     </span>
-                    <span>
-                      <span className="map-card-zone-label">Bonuses</span>
-                      <strong>{fmtCount(m.bonuses)}</strong>
-                    </span>
-                  </span>
+                  )}
 
                   {m.tags.length > 0 && (
                     <span className="map-card-tags">
@@ -1576,13 +1857,13 @@ export function MapsGallery() {
                   {recommendOn && (
                     <span className="map-card-finish-row">
                       <span className="map-card-todo-row">
-                        {todoList.some((t) => t.name === m.name && t.jumpClass === jumpClass) ? (
+                        {todoList.some((t) => t.key === m.cardKey && t.jumpClass === jumpClass) ? (
                           <button
                             type="button"
                             className="btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              removeTodo(m.name);
+                              removeTodo(m.cardKey);
                             }}
                           >
                             Remove
@@ -1593,7 +1874,7 @@ export function MapsGallery() {
                             className="btn btn-cta"
                             onClick={(e) => {
                               e.stopPropagation();
-                              addTodo(m.name, todoPts);
+                              addTodo(m.cardKey, m.name, todoPts, m.zoneType ?? "map", m.zoneIndex);
                             }}
                           >
                             To-do{todoPtsLabel ? ` ${todoPtsLabel}` : ""}
@@ -1616,7 +1897,8 @@ export function MapsGallery() {
       )}
       {!hasMore && filtered.length > 0 && (
         <p className="muted" style={{ textAlign: "center", marginTop: "0.85rem" }}>
-          Showing all {filtered.length} maps
+          Showing all {filtered.length}{" "}
+          {zoneKind === "course" ? "courses" : zoneKind === "bonus" ? "bonuses" : "maps"}
         </p>
       )}
 
@@ -1624,10 +1906,10 @@ export function MapsGallery() {
         <p className="muted">No maps match these filters.</p>
       )}
 
-      {selectedRow && (
+      {modalMapRow && (
         <MapDetailModal
-          map={selectedRow}
-          backgroundUrl={bg[selectedRow.name]}
+          map={{ ...modalMapRow, zoneList: modalZoneList }}
+          backgroundUrl={bg[modalMapRow.name]}
           solClimb={classClimbLabel(selectedFinishes?.soldier) || undefined}
           demClimb={classClimbLabel(selectedFinishes?.demoman) || undefined}
           onClose={() => setSelected(null)}

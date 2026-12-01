@@ -80,30 +80,68 @@ export type RelayMap = {
   demoman_g4?: number | null;
 };
 
-export async function fetchRelayMaps(): Promise<RelayMap[]> {
-  // Prefer GET (no preflight). Fall back to POST for older worker deploys.
+export type RelayZone = {
+  type: "course" | "bonus";
+  name: string;
+  map_id: number;
+  index: number;
+  id?: number;
+  soldier_tier?: number | null;
+  demoman_tier?: number | null;
+  soldier_rating?: number | null;
+  demoman_rating?: number | null;
+  intended_class?: number | null;
+  soldier_completions?: number | null;
+  demoman_completions?: number | null;
+  soldier_g1?: number | null;
+  soldier_g2?: number | null;
+  soldier_g3?: number | null;
+  soldier_g4?: number | null;
+  demoman_g1?: number | null;
+  demoman_g2?: number | null;
+  demoman_g3?: number | null;
+  demoman_g4?: number | null;
+};
+
+async function fetchRelayList<T>(
+  path: string,
+  key: string,
+  timeoutMs = 60000,
+): Promise<T[]> {
   try {
-    const res = await relayFetch(
-      "/maps",
-      { method: "GET", headers: { Accept: "application/json" } },
-      60000,
-    );
+    const res = await relayFetch(path, { method: "GET", headers: { Accept: "application/json" } }, timeoutMs);
     if (res.ok) {
-      const data = (await res.json()) as { maps?: RelayMap[] };
-      if (Array.isArray(data.maps)) return data.maps;
+      const data = (await res.json()) as Record<string, unknown>;
+      const rows = data[key];
+      if (Array.isArray(rows)) return rows as T[];
     }
   } catch {
     /* try POST */
   }
-  const data = await postRelay<{ maps?: RelayMap[] }>("/maps", {}, 60000);
-  return Array.isArray(data.maps) ? data.maps : [];
+  const data = await postRelay<Record<string, unknown>>(path, {}, timeoutMs);
+  return Array.isArray(data[key]) ? (data[key] as T[]) : [];
+}
+
+export async function fetchRelayMaps(): Promise<RelayMap[]> {
+  return fetchRelayList<RelayMap>("/maps", "maps");
+}
+
+export async function fetchRelayCourses(): Promise<RelayZone[]> {
+  return fetchRelayList<RelayZone>("/maps/courses", "courses");
+}
+
+export async function fetchRelayBonuses(): Promise<RelayZone[]> {
+  return fetchRelayList<RelayZone>("/maps/bonuses", "bonuses");
 }
 
 export type RelayPlayerRecords = {
   records: Array<{
     map: string;
+    map_id?: number;
+    zone_id?: number;
     class: "soldier" | "demoman";
     type: string;
+    index?: number | null;
     tier?: number | null;
     rating?: number | null;
     placement?: number | null;

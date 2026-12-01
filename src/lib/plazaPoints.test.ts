@@ -5,6 +5,7 @@ import {
   pickClassDifficulty,
   planMapsForNextRank,
 } from "./tempusClient";
+import { plazaPoints } from "./recommendLogic";
 
 describe("Tempus tier_info shape", () => {
   it("reads numeric tier_info and rating_info", () => {
@@ -27,6 +28,16 @@ describe("Plaza points", () => {
 
   it("adds rating placement for #1 R1", () => {
     expect(calculatePlazaPoints({ type: "map", tier: 3, rating: 1, placement: 1 })).toBe(1005);
+  });
+
+  it("matches live course WR on jump_lathy_final C1 soldier T1 R1", () => {
+    expect(plazaPoints(1, 1, 1, "course")).toBe(500.5);
+  });
+
+  it("course and bonus G5 are completion-only", () => {
+    expect(plazaPoints(1, 4, 15, "course")).toBe(0.5);
+    expect(plazaPoints(1, 4, 15, "bonus")).toBe(0.2);
+    expect(plazaPoints(2, 4, 15, "map")).toBe(2.5);
   });
 
   it("plans maps until points covered", () => {

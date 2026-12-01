@@ -4,6 +4,17 @@ import { DEMOMAN_ICON, SOLDIER_ICON, intendedFromPlaza } from "./classIcons";
 
 export type MapDetailTag = { name: string; color?: string; class?: string };
 
+export type MapDetailZoneEntry = {
+  type: "course" | "bonus";
+  index: number;
+  solTier?: number | null;
+  demTier?: number | null;
+  solRating?: number | null;
+  demRating?: number | null;
+  solFinish?: string;
+  demFinish?: string;
+};
+
 export type MapDetailRow = {
   name: string;
   id?: number | null;
@@ -19,6 +30,8 @@ export type MapDetailRow = {
   bonuses?: number | null;
   dateAdded?: number | null;
   intendedClass?: number | null;
+  /** Detailed zone list; when present, replaces the plain course/bonus count display. */
+  zoneList?: MapDetailZoneEntry[];
 };
 
 type Props = {
@@ -121,16 +134,57 @@ export function MapDetailModal({ map, backgroundUrl, solClimb, demClimb, onClose
             </div>
           </div>
 
-          <div className="map-card-zones">
-            <div>
-              <span className="map-card-zone-label">Courses</span>
-              <strong>{fmtCount(map.courses)}</strong>
+          {map.zoneList && map.zoneList.length > 0 ? (
+            <div className="map-detail-zones">
+              {(["course", "bonus"] as const).map((ztype) => {
+                const items = map.zoneList!.filter((z) => z.type === ztype);
+                if (!items.length) return null;
+                return (
+                  <div key={ztype} className="map-detail-zone-section">
+                    <h3 className="map-detail-zone-heading">
+                      {ztype === "course" ? "Courses" : "Bonuses"} ({items.length})
+                    </h3>
+                    <div className="map-detail-zone-list">
+                      {items.map((z) => (
+                        <div key={`${z.type}:${z.index}`} className="map-detail-zone-row">
+                          <span className="map-detail-zone-label">
+                            {ztype === "course" ? `C${z.index}` : `B${z.index}`}
+                          </span>
+                          <span className="map-card-pills map-detail-zone-pills">
+                            <span className="map-detail-zone-class-label text-sol">Sol</span>
+                            <span className={`tier-badge tier-${z.solTier ?? 0}`}>T{z.solTier ?? "—"}</span>
+                            <span className={`rating-badge rating-${z.solRating ?? 0}`}>R{z.solRating ?? "—"}</span>
+                            {z.solFinish && (
+                              <span className="map-card-finish-badge text-sol">{z.solFinish}</span>
+                            )}
+                          </span>
+                          <span className="map-card-pills map-detail-zone-pills">
+                            <span className="map-detail-zone-class-label text-demo">Demo</span>
+                            <span className={`tier-badge tier-${z.demTier ?? 0}`}>T{z.demTier ?? "—"}</span>
+                            <span className={`rating-badge rating-${z.demRating ?? 0}`}>R{z.demRating ?? "—"}</span>
+                            {z.demFinish && (
+                              <span className="map-card-finish-badge text-demo">{z.demFinish}</span>
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <div>
-              <span className="map-card-zone-label">Bonuses</span>
-              <strong>{fmtCount(map.bonuses)}</strong>
+          ) : (
+            <div className="map-card-zones">
+              <div>
+                <span className="map-card-zone-label">Courses</span>
+                <strong>{fmtCount(map.courses)}</strong>
+              </div>
+              <div>
+                <span className="map-card-zone-label">Bonuses</span>
+                <strong>{fmtCount(map.bonuses)}</strong>
+              </div>
             </div>
-          </div>
+          )}
 
           {map.tags.length > 0 && (
             <div className="map-card-tags">

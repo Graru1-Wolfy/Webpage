@@ -29,10 +29,15 @@ export type PlazaMapInfo = {
   demoman_g4?: number | null;
 };
 
+export type ZoneType = "map" | "course" | "bonus";
+
 export type PlazaRecord = {
   map: string;
+  map_id?: number | null;
+  zone_id?: number | null;
   class: JumpClass | string;
-  type?: string;
+  type?: ZoneType | string;
+  index?: number | null;
   tier?: number | null;
   rating?: number | null;
   placement?: number | null;
@@ -55,19 +60,50 @@ export type SuggestionItem = {
   timeLeft?: number;
 };
 
-const COMPLETION = [1, 2.5, 5, 10, 25, 50, 100, 200, 300, 400];
-const RATING_PTS = [1000, 700, 200, 0];
+const COMPLETION_BY_TYPE: Record<ZoneType, number[]> = {
+  map: [1, 2.5, 5, 10, 25, 50, 100, 200, 300, 400],
+  course: [0.5, 1, 2, 5, 12, 25, 50, 100, 150, 200],
+  bonus: [0.2, 0.5, 1, 2, 5, 10, 20, 50, 75, 100],
+};
+const RATING_BY_TYPE: Record<ZoneType, number[]> = {
+  map: [1000, 700, 200, 0],
+  course: [500, 250, 75, 0],
+  bonus: [200, 75, 20, 0],
+};
 const PLACEMENT_PCT: Record<number, number> = {
   1: 1, 2: 0.5, 3: 0.4, 4: 0.35, 5: 0.3, 6: 0.25, 7: 0.225, 8: 0.2,
   9: 0.175, 10: 0.15, 11: 0.05, 12: 0.02, 13: 0.01, 14: 0.002, 15: 0,
 };
 
-export function plazaPoints(tier: number, rating: number, placement: number): number | null {
+export function normalizeZoneType(type: string | null | undefined): ZoneType {
+  return type === "course" || type === "bonus" ? type : "map";
+}
+
+export function zoneFinishKey(
+  map: string,
+  type: string | null | undefined,
+  index: number | null | undefined,
+  jumpClass: JumpClass | string,
+): string {
+  const zone = normalizeZoneType(type);
+  const idx = zone === "map" ? 0 : Math.floor(Number(index) || 0);
+  return `${map}|${zone}|${idx}|${jumpClass}`;
+}
+
+export function plazaPoints(
+  tier: number,
+  rating: number,
+  placement: number,
+  type: ZoneType | string = "map",
+): number | null {
+  const zone = normalizeZoneType(type);
+  const completion = COMPLETION_BY_TYPE[zone];
+  const ratingPts = RATING_BY_TYPE[zone];
   const t = Math.floor(Number(tier));
   const r = Math.floor(Number(rating));
   const p = Math.floor(Number(placement));
   if (t < 1 || t > 10 || r < 1 || r > 4 || !(p in PLACEMENT_PCT)) return null;
-  return COMPLETION[t - 1] + RATING_PTS[r - 1] * PLACEMENT_PCT[p];
+  return completion[t - 1] + ratingPts[r - 1] * PLACEMENT_PCT[p];
 }
 
 export function groupName(placement: number | null | undefined): string {
@@ -116,7 +152,7 @@ export function groupPointGain(record: PlazaRecord | null | undefined) {
   const next = nextGroupStep(record.placement ?? null);
   if (!next || typeof record.points !== "number") return null;
   if (record.tier == null || record.rating == null) return null;
-  const nextPoints = plazaPoints(record.tier, record.rating, next.placement);
+  const nextPoints = plazaPoints(record.tier, record.rating, next.placement, record.type || "map");
   if (nextPoints == null) return null;
   const gain = Math.round((nextPoints - record.points) * 100) / 100;
   if (!(gain > 0)) return null;
@@ -193,20 +229,34 @@ function classRating(map: CatalogMap, jumpClass: JumpClass): number | null {
   return typeof rating === "number" && rating >= 1 && rating <= 4 ? Math.floor(rating) : null;
 }
 
-export function mapRows(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass): PlazaRecord[] {
+export function zoneRows(
+  records: PlazaRecord[] | null | undefined,
+  jumpClass: JumpClass,
+  zoneType: ZoneType = "map",
+): PlazaRecord[] {
   const expected = jumpClass;
   const seen: Record<string, true> = Object.create(null);
   const rows: PlazaRecord[] = [];
   if (!Array.isArray(records)) return rows;
   for (const row of records) {
     if (!row || row.class !== expected) continue;
-    if (row.type && row.type !== "map") continue;
+    if (normalizeZoneType(row.type) !== zoneType) continue;
     if (typeof row.map !== "string" || !/^[A-Za-z0-9_]+$/.test(row.map)) continue;
-    if (seen[row.map]) continue;
-    seen[row.map] = true;
+    if (zoneType !== "map") {
+      const idx = Math.floor(Number(row.index));
+      if (!(idx >= 1)) continue;
+    }
+    const key = zoneFinishKey(row.map, zoneType, row.index, expected);
+    if (seen[key]) continue;
+    seen[key] = true;
     rows.push(row);
   }
   return rows;
+}
+
+/** Map finishes only — used by established-tier / usual-group heuristics. */
+export function mapRows(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass): PlazaRecord[] {
+  return zoneRows(records, jumpClass, "map");
 }
 
 export function finishedMapNames(records: PlazaRecord[] | null | undefined, jumpClass: JumpClass) {
@@ -277,17 +327,18 @@ export function typicalPlacement(
   return places[Math.floor((places.length - 1) / 2)];
 }
 
-/** Estimated map completion points for the usual group on that tier (Points to-do helper). */
+/** Estimated completion points for the usual group on that tier (Points to-do helper). */
 export function estimateMapPoints(
   map: CatalogMap,
   jumpClass: JumpClass,
   records?: PlazaRecord[] | null,
+  zoneType: ZoneType = "map",
 ): number | null {
   const tier = jumpClass === "demoman" ? map.demTier : map.solTier;
   const rating = jumpClass === "demoman" ? map.demRating : map.solRating;
   if (typeof tier !== "number" || tier < 1) return null;
   const place = typicalPlacement(records, jumpClass, tier);
-  return plazaPoints(tier, rating ?? 4, place);
+  return plazaPoints(tier, rating ?? 4, place, zoneType);
 }
 
 export function mapTagNames(info: PlazaMapInfo | undefined, jumpClass: JumpClass): string[] {

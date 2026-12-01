@@ -66,7 +66,7 @@ function pointsNumber(value) {
 
 function finishedRuns(rows) {
   if (!Array.isArray(rows)) return null;
-  var records = [];
+  var best = Object.create(null);
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
     if (!row || (row.type !== "map" && row.type !== "course" && row.type !== "bonus")) continue;
@@ -78,10 +78,15 @@ function finishedRuns(rows) {
       ? row.duration
       : null;
     if (duration == null) continue;
-    records.push({
+    var zoneIndex = row.type === "map" ? null : wholeNumber(row.index, 1, 100);
+    if (row.type !== "map" && zoneIndex == null) continue;
+    var mapId = wholeNumber(row.map_id, 1, 10000000);
+    var zoneId = wholeNumber(row.zone_id, 1, 10000000);
+    var entry = {
       map: row.map_name,
       class: row.class,
       type: row.type,
+      index: zoneIndex,
       tier: wholeNumber(row.tier, 1, 10),
       rating: wholeNumber(row.rating, 1, 4),
       placement: placement,
@@ -89,9 +94,77 @@ function finishedRuns(rows) {
       bottom: typeof row.rank === "number" && typeof row.completion_count === "number" && row.rank === row.completion_count,
       points: pointsNumber(row.points),
       duration: duration
-    });
+    };
+    if (mapId) entry.map_id = mapId;
+    if (zoneId) entry.zone_id = zoneId;
+    var key = entry.map + "|" + entry.type + "|" + (entry.index == null ? "0" : entry.index) + "|" + entry.class;
+    var prev = best[key];
+    if (!prev) {
+      best[key] = entry;
+      continue;
+    }
+    var prevPlace = typeof prev.placement === "number" ? prev.placement : 99;
+    var nextPlace = typeof entry.placement === "number" ? entry.placement : 99;
+    if (nextPlace < prevPlace || (nextPlace === prevPlace && entry.duration < prev.duration)) {
+      best[key] = entry;
+    }
+  }
+  var records = [];
+  for (var keyName in best) {
+    if (Object.prototype.hasOwnProperty.call(best, keyName)) records.push(best[keyName]);
   }
   return records;
+}
+
+function publicZones(rows, zoneType) {
+  if (!Array.isArray(rows)) return [];
+  var zones = [];
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (!row || typeof row.map_name !== "string" || !/^[A-Za-z0-9_]+$/.test(row.map_name)) continue;
+    var index = wholeNumber(row.index, 1, 100);
+    var mapId = wholeNumber(row.map_id, 1, 10000000);
+    if (!index || !mapId) continue;
+    var entry = {
+      type: zoneType,
+      name: row.map_name,
+      map_id: mapId,
+      index: index,
+      soldier_tier: wholeNumber(row.soldier_tier, 1, 10),
+      demoman_tier: wholeNumber(row.demoman_tier, 1, 10),
+      soldier_rating: wholeNumber(row.soldier_rating, 1, 4),
+      demoman_rating: wholeNumber(row.demoman_rating, 1, 4)
+    };
+    var id = wholeNumber(row.id, 1, 10000000);
+    if (id) entry.id = id;
+    var intended = wholeNumber(row.intended_class, 1, 9);
+    if (intended) entry.intended_class = intended;
+    var solCompletions = wholeNumber(row.soldier_completion_count, 0, 10000000);
+    var demCompletions = wholeNumber(row.demoman_completion_count, 0, 10000000);
+    if (solCompletions != null) entry.soldier_completions = solCompletions;
+    if (demCompletions != null) entry.demoman_completions = demCompletions;
+    var groups = ["1", "2", "3", "4"];
+    for (var g = 0; g < groups.length; g++) {
+      var soldierCut = wholeNumber(row["soldier_group_" + groups[g] + "_cutoff"], 1, 10000000);
+      var demomanCut = wholeNumber(row["demoman_group_" + groups[g] + "_cutoff"], 1, 10000000);
+      if (soldierCut) entry["soldier_g" + groups[g]] = soldierCut;
+      if (demomanCut) entry["demoman_g" + groups[g]] = demomanCut;
+    }
+    zones.push(entry);
+  }
+  return zones;
+}
+
+async function publicZoneCatalog(fetchImpl, zoneType, origin) {
+  var path = zoneType === "bonus" ? "maps/bonuses" : "maps/courses";
+  var data = await readJson(fetchImpl, PLAZA + path, 4000000);
+  if (!Array.isArray(data)) {
+    return reply({ error: "Tempus Plaza did not return " + zoneType + " zones." }, 502, origin);
+  }
+  var key = zoneType === "bonus" ? "bonuses" : "courses";
+  var body = {};
+  body[key] = publicZones(data, zoneType);
+  return reply(body, 200, origin);
 }
 
 function publicMaps(rows) {
@@ -432,15 +505,23 @@ export async function handleRequest(request, fetchImpl) {
     path !== "/player-records" &&
     path !== "/group-times" &&
     path !== "/maps" &&
+    path !== "/maps/courses" &&
+    path !== "/maps/bonuses" &&
     path !== "/academy-status"
   ) {
     return reply({ error: "Not found." }, 404, origin);
   }
   if (!allowed) return reply({ error: "Origin not allowed." }, 403, "");
 
-  // GET /maps avoids CORS preflight for the public catalog.
+  // GET catalog routes avoid CORS preflight for the public lists.
   if (path === "/maps" && (request.method === "GET" || request.method === "POST")) {
     return publicMapCatalog(fetchImpl, origin);
+  }
+  if (path === "/maps/courses" && (request.method === "GET" || request.method === "POST")) {
+    return publicZoneCatalog(fetchImpl, "course", origin);
+  }
+  if (path === "/maps/bonuses" && (request.method === "GET" || request.method === "POST")) {
+    return publicZoneCatalog(fetchImpl, "bonus", origin);
   }
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405, origin);
 
@@ -468,7 +549,8 @@ export async function handleRequest(request, fetchImpl) {
   if (!id) return reply({ error: "Expected a player id." }, 400, origin);
 
   var fetched = await Promise.all([
-    readJson(fetchImpl, PLAZA + "players/" + id + "/records", 1500000),
+    // all-records includes course/bonus; /records is map-only.
+    readJson(fetchImpl, PLAZA + "players/" + id + "/all-records", 5000000),
     readJson(fetchImpl, PLAZA + "players/" + id + "/ranks", 200000),
     readJson(fetchImpl, PLAZA + "maps", 4000000)
   ]);

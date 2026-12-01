@@ -28,14 +28,33 @@ var calls = [];
 function fetchOk(url) {
   var target = String(url);
   calls.push(target);
-  if (target.endsWith("/players/181188/records")) {
+  if (target.endsWith("/players/181188/all-records")) {
     return jsonResponse([
-      { map_name: "jump_beef", class: "soldier", type: "map", duration: 10, rank: 20, completion_count: 100, points: 1, placement: 15, tier: 1, rating: 1, name: "secret", demo_id: 9 },
-      { map_name: "jump_beef", class: "demoman", type: "map", duration: 12, placement: 1, points: 1001, tier: 1, rating: 1, rank: 1, completion_count: 50 },
-      { map_name: "jump_bottom", class: "soldier", type: "map", duration: 4, placement: 15, points: 2.5, tier: 2, rating: 4, rank: 8, completion_count: 8 },
+      { map_name: "jump_beef", map_id: 1, class: "soldier", type: "map", index: null, duration: 10, rank: 20, completion_count: 100, points: 1, placement: 15, tier: 1, rating: 1, name: "secret", demo_id: 9 },
+      { map_name: "jump_beef", map_id: 1, class: "demoman", type: "map", index: null, duration: 12, placement: 1, points: 1001, tier: 1, rating: 1, rank: 1, completion_count: 50 },
+      { map_name: "jump_bottom", map_id: 2, class: "soldier", type: "map", index: null, duration: 4, placement: 15, points: 2.5, tier: 2, rating: 4, rank: 8, completion_count: 8 },
       { map_name: "jump_open", class: "soldier", type: "map", duration: null },
       { map_name: "../etc", class: "soldier", type: "map", duration: 1 },
-      { map_name: "jump_course", class: "soldier", type: "course", duration: 1, placement: 11, points: 0.5, tier: 1, rating: 4, rank: 3, completion_count: 9 }
+      { map_name: "jump_course", map_id: 3, zone_id: 9, class: "soldier", type: "course", index: 1, duration: 1, placement: 11, points: 0.5, tier: 1, rating: 4, rank: 3, completion_count: 9 },
+      { map_name: "jump_bonus", map_id: 4, zone_id: 11, class: "demoman", type: "bonus", index: 2, duration: 2, placement: 15, points: 0.2, tier: 1, rating: 4, rank: 40, completion_count: 40 }
+    ]);
+  }
+  if (target === "https://api.tempusplaza.com/maps/courses") {
+    return jsonResponse([
+      {
+        id: 2, index: 1, map_id: 1, map_name: "jump_beef",
+        soldier_tier: 1, demoman_tier: 1, soldier_rating: 1, demoman_rating: 3,
+        soldier_completion_count: 10, demoman_completion_count: 4, intended_class: 3
+      }
+    ]);
+  }
+  if (target === "https://api.tempusplaza.com/maps/bonuses") {
+    return jsonResponse([
+      {
+        id: 11, index: 1, map_id: 1, map_name: "jump_beef",
+        soldier_tier: 1, demoman_tier: 1, soldier_rating: 2, demoman_rating: 4,
+        soldier_completion_count: 8, demoman_completion_count: 3, intended_class: 3
+      }
     ]);
   }
   if (target.endsWith("/players/181188/ranks")) {
@@ -74,10 +93,11 @@ assert("status 200", allowed.status === 200);
 assert("no store", allowed.headers.get("Cache-Control") === "private, no-store");
 assert("cors origin", allowed.headers.get("Access-Control-Allow-Origin") === "https://graru1-wolfy.github.io");
 assert("finished runs keep class group and points", JSON.stringify(payload.records) === JSON.stringify([
-  { map: "jump_beef", class: "soldier", type: "map", tier: 1, rating: 1, placement: 15, group: "G5", bottom: false, points: 1, duration: 10 },
-  { map: "jump_beef", class: "demoman", type: "map", tier: 1, rating: 1, placement: 1, group: "WR", bottom: false, points: 1001, duration: 12 },
-  { map: "jump_bottom", class: "soldier", type: "map", tier: 2, rating: 4, placement: 15, group: "G5", bottom: true, points: 2.5, duration: 4 },
-  { map: "jump_course", class: "soldier", type: "course", tier: 1, rating: 4, placement: 11, group: "G1", bottom: false, points: 0.5, duration: 1 }
+  { map: "jump_beef", class: "soldier", type: "map", index: null, tier: 1, rating: 1, placement: 15, group: "G5", bottom: false, points: 1, duration: 10, map_id: 1 },
+  { map: "jump_beef", class: "demoman", type: "map", index: null, tier: 1, rating: 1, placement: 1, group: "WR", bottom: false, points: 1001, duration: 12, map_id: 1 },
+  { map: "jump_bottom", class: "soldier", type: "map", index: null, tier: 2, rating: 4, placement: 15, group: "G5", bottom: true, points: 2.5, duration: 4, map_id: 2 },
+  { map: "jump_course", class: "soldier", type: "course", index: 1, tier: 1, rating: 4, placement: 11, group: "G1", bottom: false, points: 0.5, duration: 1, map_id: 3, zone_id: 9 },
+  { map: "jump_bonus", class: "demoman", type: "bonus", index: 2, tier: 1, rating: 4, placement: 15, group: "G5", bottom: true, points: 0.2, duration: 2, map_id: 4, zone_id: 11 }
 ]));
 assert("map tags stripped", JSON.stringify(payload.maps) === JSON.stringify([{
   name: "jump_beef",
@@ -94,7 +114,7 @@ assert("next rank is only the points total", JSON.stringify(payload.ranks) === J
 var packed = JSON.stringify(payload);
 assert("drops names and demos", packed.indexOf("secret") === -1 && packed.indexOf("neighbor") === -1 && packed.indexOf("demo_id") === -1);
 assert("upstream urls", calls.join("\n") === [
-  "https://api.tempusplaza.com/players/181188/records",
+  "https://api.tempusplaza.com/players/181188/all-records",
   "https://api.tempusplaza.com/players/181188/ranks",
   "https://api.tempusplaza.com/maps",
   "https://api.tempusplaza.com/players/data/points/total/points/2/1"
@@ -138,7 +158,7 @@ var mapsDown = await handleRequest(
   }
 );
 var partial = await mapsDown.json();
-assert("records survive a map catalog miss", mapsDown.status === 200 && partial.records.length === 4 && partial.maps.length === 0);
+assert("records survive a map catalog miss", mapsDown.status === 200 && partial.records.length === 5 && partial.maps.length === 0);
 
 var timed = await handleRequest(
   request("POST", "https://relay.example/group-times", "https://graru1-wolfy.github.io", JSON.stringify({
@@ -201,6 +221,35 @@ assert(
     academyBody.servers[0].playerList[1].name === "Jalapeño"
 );
 assert("academy query", academyBody.query === "gametracker-server_info");
+
+var courses = await handleRequest(
+  request("GET", "https://relay.example/maps/courses", "https://graru1-wolfy.github.io"),
+  fetchOk
+);
+var coursesBody = await courses.json();
+assert("courses catalog 200", courses.status === 200);
+assert(
+  "courses slim rows",
+  Array.isArray(coursesBody.courses) &&
+    coursesBody.courses.length === 1 &&
+    coursesBody.courses[0].type === "course" &&
+    coursesBody.courses[0].index === 1 &&
+    coursesBody.courses[0].name === "jump_beef"
+);
+
+var bonuses = await handleRequest(
+  request("GET", "https://relay.example/maps/bonuses", "https://graru1-wolfy.github.io"),
+  fetchOk
+);
+var bonusesBody = await bonuses.json();
+assert("bonuses catalog 200", bonuses.status === 200);
+assert(
+  "bonuses slim rows",
+  Array.isArray(bonusesBody.bonuses) &&
+    bonusesBody.bonuses.length === 1 &&
+    bonusesBody.bonuses[0].type === "bonus" &&
+    bonusesBody.bonuses[0].index === 1
+);
 
 if (!failed) console.log("relay checks passed");
 process.exitCode = failed;
