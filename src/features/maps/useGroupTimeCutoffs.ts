@@ -107,7 +107,8 @@ export function useGroupTimeCutoffs(deps: {
 
   const cutoffScopeKey = useMemo(() => {
     const scope = mapSort === "gap" ? filtered : pageItems;
-    return `${mapSort}|${scope.map((m) => m.cardKey).join(",")}`;
+    const keys = scope.map((m) => m.cardKey).sort();
+    return `${mapSort}|${keys.join(",")}`;
   }, [mapSort, filtered, pageItems]);
 
   useEffect(() => {

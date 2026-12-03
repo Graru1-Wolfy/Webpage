@@ -68,17 +68,37 @@ export function MapsGallery() {
     groupTimeCache: {}, plazaByName, timeLeftFor: () => null,
   });
 
-  // We need a preliminary suggestPointsByCard for the filter hook
   const { suggestPointsByCard, recommendOn, setRecommendOn } = pointsTodo;
+
+  // Cutoff pump reads last render's list (gap sort uses the full filtered set).
+  // Filters then sort with the cache that pump fills.
+  const [climbScope, setClimbScope] = useState<{
+    page: MapRow[];
+    filtered: MapRow[];
+    selected: string | null;
+    mapSort: string;
+  }>({ page: [], filtered: [], selected: null, mapSort: "name" });
+
+  const cutoffs = useGroupTimeCutoffs({
+    records, recordsState, finishesByMap, finishesByKey, finishByCard,
+    plazaByName, maps, courseRows, bonusRows,
+    pageItems: climbScope.page,
+    filtered: climbScope.filtered,
+    selected: climbScope.selected,
+    mapSort: climbScope.mapSort,
+    jumpClass, zoneKind,
+  });
+
+  const { groupTimeCache, timeLeftFor, isCutoffPending, plazaInfoForRecord, groupTimeFlight, groupTimeMiss } = cutoffs;
 
   const filters = useMapFiltersSort({
     maps, displayItems, jumpClass, player,
     finishByCard, finishesByMap, finishByMap,
     suggestPointsByCard,
-    groupTimeCache: {},
-    timeLeftFor: () => null,
+    groupTimeCache,
+    timeLeftFor,
     recordsState, records, busy,
-    isCutoffPending: () => false,
+    isCutoffPending,
     recommendOn,
     zoneKind, setZoneKind,
   });
@@ -98,17 +118,9 @@ export function MapsGallery() {
     clearFilters, pickRandom,
   } = filters;
 
-  const cutoffs = useGroupTimeCutoffs({
-    records, recordsState, finishesByMap, finishesByKey, finishByCard,
-    plazaByName, maps, courseRows, bonusRows,
-    pageItems, filtered, selected, mapSort, jumpClass, zoneKind,
-  });
-
-  const { groupTimeCache, timeLeftFor, isCutoffPending, plazaInfoForRecord, groupTimeFlight, groupTimeMiss } = cutoffs;
-
-  // Re-run pointsTodo and filters with real cutoff data
-  // (The hooks are already reactive to their deps via useMemo/useEffect inside)
-  // For the climb labels and gap sort, we use timeLeftFor/groupTimeCache from cutoffs directly below.
+  useEffect(() => {
+    setClimbScope({ page: pageItems, filtered, selected, mapSort });
+  }, [pageItems, filtered, selected, mapSort]);
 
   // Load backgrounds for visible page items
   useEffect(() => loadBackgrounds(pageItems), [pageItems]);
